@@ -183,7 +183,7 @@ export default function ProjectCustomers({ project }) {
               <input required placeholder="Customer Name *" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} style={{ height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.78rem' }} />
               <input required placeholder="Phone *" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} style={{ height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.78rem' }} />
               <input placeholder="Email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} style={{ height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.78rem' }} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <input placeholder="City" value={form.city} onChange={e => setForm({ ...form, city: e.target.value })} style={{ height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.78rem' }} />
                 <input
                   placeholder="Plot No (e.g. P-01)"

@@ -341,7 +341,7 @@ export default function ProjectPayments({ project }) {
             </div>
 
             <form onSubmit={handleRecordPayment} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Buyer / Customer
@@ -404,7 +404,7 @@ export default function ProjectPayments({ project }) {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Payment Stage
@@ -494,7 +494,7 @@ export default function ProjectPayments({ project }) {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div style={{ padding: '8px', background: 'var(--df-bg)', borderRadius: '5px', border: '1px solid var(--df-border)' }}>
                   <div style={{ fontSize: '0.60rem', fontWeight: 700, color: 'var(--df-text-muted)', textTransform: 'uppercase' }}>Customer</div>
                   <div style={{ fontWeight: 800, color: 'var(--df-text)' }}>{getName(selectedReceipt.customerId, selectedReceipt.customerName)}</div>

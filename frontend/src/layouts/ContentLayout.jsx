@@ -436,7 +436,7 @@ export default function ContentLayout() {
                 <div onClick={() => setIsNotificationsOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)' }} />
                 <div style={{
                   position: 'absolute', right: 0, top: '38px',
-                  width: '280px', backgroundColor: 'var(--df-card-bg)',
+                  width: 'min(280px, calc(100vw - 24px))', backgroundColor: 'var(--df-card-bg)',
                   border: '1px solid var(--df-border)',
                   borderRadius: '10px', boxShadow: 'var(--df-shadow-md)',
                   zIndex: 'var(--z-modal)', overflow: 'hidden',
@@ -597,9 +597,8 @@ export default function ContentLayout() {
             zIndex: 'var(--z-modal)',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 14px', borderBottom: '1px solid var(--df-border)' }}>
-              <span style={{ fontSize: '18px', fontWeight: 800, fontFamily: 'var(--font-display)' }}>
-                <span style={{ color: 'var(--df-text)' }}>Land</span>
-                <span style={{ color: 'var(--df-accent)' }}>OS</span>
+              <span style={{ fontSize: '18px', fontWeight: 800, fontFamily: 'var(--font-display)', letterSpacing: '-0.02em', color: 'var(--df-accent)' }}>
+                Kshetra
               </span>
               <button
                 onClick={() => setIsMobileOpen(false)}

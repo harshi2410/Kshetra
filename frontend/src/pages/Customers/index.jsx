@@ -41,6 +41,7 @@ export default function Customers() {
     window.addEventListener('landos:payments-updated', syncCustomers);
     window.addEventListener('landos:plots-updated', syncCustomers);
     window.addEventListener('storage', syncCustomers);
+    plotService.syncFromBackend();
 
     projectService.getProjects().then((list) => {
       if (Array.isArray(list) && list.length > 0) {
@@ -383,7 +384,7 @@ export default function Customers() {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Full Name *
@@ -412,7 +413,7 @@ export default function Customers() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Email
@@ -439,7 +440,7 @@ export default function Customers() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     City
@@ -466,7 +467,7 @@ export default function Customers() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Assigned Project
@@ -497,7 +498,7 @@ export default function Customers() {
                 <div style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--df-accent)' }}>
                   Initial Payment / Booking Entry (Optional — syncs directly to Payments)
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.64rem', fontWeight: 700, color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                       Amount (₹)
@@ -525,7 +526,7 @@ export default function Customers() {
                     </select>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.64rem', fontWeight: 700, color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                       Payment Stage

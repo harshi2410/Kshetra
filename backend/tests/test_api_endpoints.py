@@ -243,4 +243,71 @@ def test_auth_config_and_hosted_cors_and_health():
     assert missing_api_resp.status_code == 404
 
 
+def test_crm_persistence_endpoints_for_cross_device_sync():
+    """Verify customers, brokers, and payments persist in DB and filter cleanly by project."""
+    import uuid
+
+    proj_id = f"proj_crm_{uuid.uuid4().hex[:6]}"
+    cust_id = f"cust_crm_{uuid.uuid4().hex[:6]}"
+    pay_id = f"pay_crm_{uuid.uuid4().hex[:6]}"
+    brok_id = f"brok_crm_{uuid.uuid4().hex[:6]}"
+
+    brok_resp = client.post(
+        "/api/v1/crm/brokers",
+        json={"id": brok_id, "name": "Mobile Sync Realty", "phone": "+91 98111 00001", "commission": 2.5},
+    )
+    assert brok_resp.status_code == 200
+    assert brok_resp.json()["id"] == brok_id
+
+    cust_resp = client.post(
+        "/api/v1/crm/customers",
+        json={
+            "id": cust_id,
+            "name": "Ananya Joshi",
+            "phone": "+91 98111 22222",
+            "projectId": proj_id,
+            "assignedPlots": ["P-31"],
+            "plotProjects": {"P-31": proj_id},
+            "brokerId": brok_id,
+            "brokerName": "Mobile Sync Realty",
+            "totalInvested": 1800000,
+        },
+    )
+    assert cust_resp.status_code == 200
+    assert cust_resp.json()["assignedPlots"] == ["P-31"]
+
+    pay_resp = client.post(
+        "/api/v1/crm/payments",
+        json={
+            "id": pay_id,
+            "customerId": cust_id,
+            "customerName": "Ananya Joshi",
+            "projectId": proj_id,
+            "plotId": "P-31",
+            "plotNo": "P-31",
+            "amount": 1800000,
+            "status": "Completed",
+            "brokerId": brok_id,
+            "brokerName": "Mobile Sync Realty",
+            "autoFromPlotSale": True,
+        },
+    )
+    assert pay_resp.status_code == 200
+
+    state_resp = client.get(f"/api/v1/crm/state?projectId={proj_id}")
+    assert state_resp.status_code == 200
+    state = state_resp.json()
+    assert any(c["id"] == cust_id for c in state["customers"])
+    assert any(p["id"] == pay_id and p["amount"] == 1800000 for p in state["payments"])
+    assert any(b["id"] == brok_id for b in state["brokers"])
+
+    del_resp = client.delete(f"/api/v1/crm/payments/by-plot/{proj_id}/P-31")
+    assert del_resp.status_code == 200
+    assert del_resp.json()["deleted"] == 1
+
+    state_after = client.get(f"/api/v1/crm/state?projectId={proj_id}").json()
+    assert not any(p["id"] == pay_id for p in state_after["payments"])
+
+
+
 

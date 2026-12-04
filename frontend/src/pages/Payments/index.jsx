@@ -49,6 +49,7 @@ export default function Payments() {
     window.addEventListener('landos:customers-updated', syncAll);
     window.addEventListener('landos:payments-updated', syncAll);
     window.addEventListener('storage', syncAll);
+    plotService.syncFromBackend();
 
     projectService.getProjects().then((list) => {
       if (Array.isArray(list) && list.length > 0) {
@@ -458,7 +459,7 @@ export default function Payments() {
                 </select>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Customer / Buyer
@@ -510,7 +511,7 @@ export default function Payments() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Payment Stage / Type
@@ -546,7 +547,7 @@ export default function Payments() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.66rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--df-text-muted)', marginBottom: '3px' }}>
                     Status
@@ -634,7 +635,7 @@ export default function Payments() {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.76rem' }}>
+              <div className="responsive-form-grid-2" style={{ gap: '10px', fontSize: '0.76rem' }}>
                 <div style={{ padding: '8px 10px', background: 'var(--df-bg)', borderRadius: '6px', border: '1px solid var(--df-border)' }}>
                   <div style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--df-text-muted)', textTransform: 'uppercase' }}>Buyer / Customer</div>
                   <div style={{ fontWeight: 800, color: 'var(--df-text)', marginTop: '2px' }}>{getCustomerName(selectedReceipt.customerId, selectedReceipt.customerName)}</div>

@@ -3,11 +3,67 @@ import initialCustomers from '../data/customers.json';
 import initialBrokers from '../data/brokers.json';
 import initialPayments from '../data/payments.json';
 import projectService from './projectService';
+import { getAuthApiBaseCandidates } from '../auth/googleAuth';
 
 const PLOTS_KEY = 'landos_plots_data';
 const CUSTOMERS_KEY = 'landos_customers_data';
 const BROKERS_KEY = 'landos_brokers_data';
 const PAYMENTS_KEY = 'landos_payments_vault';
+
+let cachedCrmBase = null;
+let activeSyncPromise = null;
+
+async function crmRequest(path, options = {}) {
+  const candidates = getAuthApiBaseCandidates();
+  const ordered = cachedCrmBase
+    ? [cachedCrmBase, ...candidates.filter(c => c !== cachedCrmBase)]
+    : candidates;
+
+  for (const base of ordered) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(`${base}/crm${path}`, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.headers || {}),
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        cachedCrmBase = base;
+        return await res.json();
+      }
+    } catch (_) {
+      // Try next candidate or stay silent when offline / static host
+    }
+  }
+  return null;
+}
+
+function pushCustomerToBackend(customer) {
+  if (!customer?.id || typeof fetch === 'undefined') return;
+  void crmRequest('/customers', { method: 'POST', body: JSON.stringify(customer) });
+}
+
+function pushPaymentToBackend(payment) {
+  if (!payment?.id || typeof fetch === 'undefined') return;
+  void crmRequest('/payments', { method: 'POST', body: JSON.stringify(payment) });
+}
+
+function pushBrokerToBackend(broker) {
+  if (!broker?.id || typeof fetch === 'undefined') return;
+  void crmRequest('/brokers', { method: 'POST', body: JSON.stringify(broker) });
+}
+
+function deleteAutoSalePaymentFromBackend(projectId, plotNo) {
+  if (!projectId || !plotNo || typeof fetch === 'undefined') return;
+  void crmRequest(`/payments/by-plot/${encodeURIComponent(projectId)}/${encodeURIComponent(plotNo)}`, {
+    method: 'DELETE',
+  });
+}
 
 export function normalizePlot(raw, projectId = '') {
   let geoProps = {};
@@ -184,9 +240,50 @@ function saveBrokers(brokers) {
   try {
     localStorage.setItem(BROKERS_KEY, JSON.stringify(brokers));
   } catch (e) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('landos:brokers-updated', { detail: brokers }));
+  }
 }
 
 export const plotService = {
+  /** Hydrate local CRM state from backend database for cross-device laptop/mobile sync */
+  async syncFromBackend(force = false) {
+    if (typeof fetch === 'undefined') return null;
+    if (activeSyncPromise && !force) return activeSyncPromise;
+
+    activeSyncPromise = (async () => {
+      const data = await crmRequest('/state');
+      if (!data) return null;
+
+      const mergeById = (serverList, localList) => {
+        const serverMap = new Map((Array.isArray(serverList) ? serverList : []).map(item => [item.id, item]));
+        const result = [...serverMap.values()];
+        (Array.isArray(localList) ? localList : []).forEach(item => {
+          if (item?.id && !serverMap.has(item.id)) {
+            result.push(item);
+          }
+        });
+        return result;
+      };
+
+      if (Array.isArray(data.customers) && data.customers.length > 0) {
+        saveCustomers(mergeById(data.customers, loadCustomers()));
+      }
+      if (Array.isArray(data.payments) && data.payments.length > 0) {
+        savePayments(mergeById(data.payments, loadPayments()));
+      }
+      if (Array.isArray(data.brokers) && data.brokers.length > 0) {
+        saveBrokers(mergeById(data.brokers, loadBrokers()));
+      }
+      return data;
+    })();
+
+    try {
+      return await activeSyncPromise;
+    } finally {
+      activeSyncPromise = null;
+    }
+  },
   /** GET all plots for a project (merging local CRM/sale overrides cleanly) */
   async getPlotsByProject(projectId) {
     if (!projectId) return [];
@@ -384,6 +481,7 @@ export const plotService = {
           };
           payments[matchPayIdx] = updatedPay;
           savePayments(payments);
+          pushPaymentToBackend(updatedPay);
 
           if (!sameCustomer) {
             const custs = loadCustomers();
@@ -465,6 +563,8 @@ export const plotService = {
               : c
           );
           saveCustomers(updatedCusts);
+          const syncedCust = updatedCusts.find(c => c.id === targetCust.id);
+          if (syncedCust) pushCustomerToBackend(syncedCust);
         }
       }
     } else if (nextStatusUpper === 'AVAILABLE') {
@@ -487,6 +587,7 @@ export const plotService = {
       if (keptPayments.length !== payments.length) {
         savePayments(keptPayments);
       }
+      deleteAutoSalePaymentFromBackend(resolvedProjectId, plotRef);
 
       if (reversedCustId) {
         const custs = loadCustomers();
@@ -509,6 +610,8 @@ export const plotService = {
           };
         });
         saveCustomers(updatedCusts);
+        const syncedReversed = updatedCusts.find(c => c.id === reversedCustId);
+        if (syncedReversed) pushCustomerToBackend(syncedReversed);
       }
     }
 
@@ -701,6 +804,7 @@ export const plotService = {
 
     const updatedPayments = [newPayment, ...payments];
     savePayments(updatedPayments);
+    pushPaymentToBackend(newPayment);
 
     // Keep customer's totalInvested, assignedPlots, and plotProjects in sync
     if (matchedCustomer) {
@@ -737,6 +841,8 @@ export const plotService = {
           : c
       );
       saveCustomers(updatedCustomers);
+      const syncedCust = updatedCustomers.find(c => c.id === matchedCustomer.id);
+      if (syncedCust) pushCustomerToBackend(syncedCust);
     }
 
     return newPayment;
@@ -838,7 +944,9 @@ export const plotService = {
       savePlots(plots);
     }
 
-    return loadCustomers().find(c => c.id === newCustomer.id) || newCustomer;
+    const savedCustomer = loadCustomers().find(c => c.id === newCustomer.id) || newCustomer;
+    pushCustomerToBackend(savedCustomer);
+    return savedCustomer;
   },
 
   /** ADD a new broker on the fly */
@@ -854,6 +962,7 @@ export const plotService = {
     };
     const updated = [newBroker, ...brokers];
     saveBrokers(updated);
+    pushBrokerToBackend(newBroker);
     return newBroker;
   },
 

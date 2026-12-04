@@ -144,7 +144,7 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
 
       {/* Drawer */}
       <div style={{
-        position: 'fixed', top: 0, right: 0, height: '100vh', width: 'min(440px, 92vw)',
+        position: 'fixed', top: 0, right: 0, height: '100dvh', width: 'min(440px, 100vw)',
         background: 'var(--df-card-bg)', borderLeft: '1px solid var(--df-card-border)',
         zIndex: 1000, display: 'flex', flexDirection: 'column', boxShadow: 'var(--df-shadow-xl)',
         animation: 'landos-fade-in 0.2s ease-out'
@@ -183,7 +183,7 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
           {/* Plot Specifications Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+          <div className="responsive-form-grid-2" style={{ gap: '8px' }}>
             {[
               ['Dimensions', plot.dimensions || '30 × 40 FT'],
               ['Plot Area', `${(plot.areaSqft || plot.area || 1200).toLocaleString()} sq.ft (${plot.areaSqm || Math.round((plot.areaSqft || plot.area || 1200) * 0.0929)} m²)`],
@@ -318,7 +318,7 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
                 {custErr && <div style={{ fontSize: '0.68rem', color: 'var(--df-danger)', fontWeight: 700 }}>{custErr}</div>}
                 <input placeholder="Full Name *" style={{ ...field, height: '32px', fontSize: '0.76rem' }} value={newCust.name} onChange={e => setNewCust({ ...newCust, name: e.target.value })} />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <div className="responsive-form-grid-2" style={{ gap: '6px' }}>
                   <input placeholder="Phone Number *" style={{ ...field, height: '32px', fontSize: '0.74rem' }} value={newCust.phone} onChange={e => setNewCust({ ...newCust, phone: e.target.value })} />
                   <input placeholder="Email Address" style={{ ...field, height: '32px', fontSize: '0.74rem' }} value={newCust.email} onChange={e => setNewCust({ ...newCust, email: e.target.value })} />
                 </div>
@@ -345,7 +345,7 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
                   onChange={e => set('customerName', e.target.value)}
                 />
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <div className="responsive-form-grid-2" style={{ gap: '6px' }}>
                   <input
                     placeholder="Phone Number"
                     style={{ ...field, height: '32px', fontSize: '0.74rem' }}

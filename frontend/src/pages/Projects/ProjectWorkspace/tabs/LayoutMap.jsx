@@ -1870,7 +1870,7 @@ export default function LayoutMap({ project, onOpenPlot }) {
                     color: 'var(--df-text)', outline: 'none', boxSizing: 'border-box'
                   }}
                 />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <div className="responsive-form-grid-2" style={{ gap: '6px' }}>
                   <input
                     type="text"
                     placeholder="Phone Number"

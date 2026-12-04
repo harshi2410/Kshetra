@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
 import Customers from '../Customers';
@@ -319,5 +319,65 @@ describe('Customer -> Payment Synchronization', () => {
 
     render(<ProjectPayments project={{ id: 'proj_custom', name: 'Custom Heights' }} />);
     expect(screen.getByText(/No payments recorded for Custom Heights yet/i)).toBeTruthy();
+  });
+
+  it('hydrates customers and payments dynamically from backend CRM endpoint for cross-device mobile sync', async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (String(url).includes('/crm/state')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            customers: [
+              {
+                id: 'cust_remote_1',
+                name: 'Devika Nene',
+                phone: '+91 97700 11223',
+                projectId: 'proj_mobile',
+                assignedPlots: ['P-44'],
+                plotProjects: { 'P-44': 'proj_mobile' },
+                totalInvested: 1600000,
+                status: 'Active',
+              },
+            ],
+            payments: [
+              {
+                id: 'pay_remote_1',
+                customerId: 'cust_remote_1',
+                customerName: 'Devika Nene',
+                projectId: 'proj_mobile',
+                plotId: 'P-44',
+                plotNo: 'P-44',
+                amount: 1600000,
+                type: 'Full Payment (100%)',
+                method: 'UPI / Net Banking',
+                status: 'Completed',
+                receipt: 'REC-REMOTE-44',
+              },
+            ],
+            brokers: [],
+          }),
+        });
+      }
+      return Promise.reject(new Error('offline'));
+    });
+
+    try {
+      await plotService.syncFromBackend(true);
+      const { unmount } = render(
+        <ProjectCustomers project={{ id: 'proj_mobile', name: 'Mobile Estate' }} />
+      );
+      expect(screen.getByText('Devika Nene')).toBeTruthy();
+      expect(screen.getByText('P-44')).toBeTruthy();
+      expect(screen.getByText('₹16.00 L')).toBeTruthy();
+      unmount();
+
+      render(<ProjectPayments project={{ id: 'proj_mobile', name: 'Mobile Estate' }} />);
+      expect(screen.getByText('Devika Nene')).toBeTruthy();
+      expect(screen.getByText('REC-REMOTE-44')).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
