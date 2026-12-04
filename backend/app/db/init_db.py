@@ -245,16 +245,26 @@ def seed_initial_data_if_empty():
     finally:
         db.close()
 
+_DB_INITIALIZED = False
+
 def init_db():
     """
     Initializes database tables, runs column migrations, and seeds initial data.
     Safe to run repeatedly on startup across any developer machine.
     """
+    global _DB_INITIALIZED
     logger.info("Initializing database schema...")
     Base.metadata.create_all(bind=engine)
     migrate_columns()
     seed_initial_data_if_empty()
+    _DB_INITIALIZED = True
     logger.info("Database initialization and schema checks completed successfully!")
+
+def ensure_db_initialized():
+    """Lazy one-time retry if startup lifespan init_db failed (e.g. cold cloud Postgres)."""
+    if _DB_INITIALIZED:
+        return
+    init_db()
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)

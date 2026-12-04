@@ -309,12 +309,20 @@ def test_crm_persistence_endpoints_for_cross_device_sync():
     assert not any(p["id"] == pay_id for p in state_after["payments"])
 
 
-def test_postgres_scheme_normalization_for_cloud_hosts():
-    """Ensure postgres:// URLs from Render/Railway normalize to postgresql:// for SQLAlchemy."""
+def test_postgres_scheme_normalization_for_cloud_hosts(monkeypatch):
+    """Ensure postgres:// URLs and Render external URLs normalize cleanly."""
     from app.core.config import Settings
 
     s = Settings(DATABASE_URL="postgres://user:pass@host:5432/dbname")
     assert s.get_database_url() == "postgresql://user:pass@host:5432/dbname"
+
+    s_ext = Settings(DATABASE_URL="postgres://user:pass@dpg-abc.oregon-postgres.render.com/dbname")
+    assert s_ext.get_database_url() == "postgresql://user:pass@dpg-abc.oregon-postgres.render.com/dbname?sslmode=require"
+
+    monkeypatch.setenv("RENDER", "true")
+    s_render_no_db = Settings(DATABASE_URL="")
+    assert s_render_no_db.get_database_url() == "sqlite:///./landos.db"
+
 
 
 

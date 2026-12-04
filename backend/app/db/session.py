@@ -24,8 +24,10 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 def get_db():
     """
     FastAPI dependency that provides a transactional database session per request.
-    Automatically closes session upon request completion.
+    Automatically ensures tables exist and closes session upon request completion.
     """
+    from app.db.init_db import ensure_db_initialized
+    ensure_db_initialized()
     db = SessionLocal()
     try:
         yield db
