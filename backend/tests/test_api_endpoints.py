@@ -309,5 +309,14 @@ def test_crm_persistence_endpoints_for_cross_device_sync():
     assert not any(p["id"] == pay_id for p in state_after["payments"])
 
 
+def test_postgres_scheme_normalization_for_cloud_hosts():
+    """Ensure postgres:// URLs from Render/Railway normalize to postgresql:// for SQLAlchemy."""
+    from app.core.config import Settings
+
+    s = Settings(DATABASE_URL="postgres://user:pass@host:5432/dbname")
+    assert s.get_database_url() == "postgresql://user:pass@host:5432/dbname"
+
+
+
 
 
