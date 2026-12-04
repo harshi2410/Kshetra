@@ -218,6 +218,109 @@ export function cadPolygonToGeoPolygon(cadPoints, refCenter) {
 }
 
 /**
+ * Projects a 2D CAD/image boundary polygon onto geographic [lat, lng] coordinates
+ * centered at (centerLat, centerLng), preserving exact shape and orientation.
+ */
+export function cadPolygonToGeoPolygonAroundCenter(cadPoints, centerLat, centerLng, flipY = true) {
+  if (!cadPoints || cadPoints.length < 3 || centerLat == null || centerLng == null) return [];
+
+  let pts = cadPoints.map(pt => [
+    Array.isArray(pt) ? Number(pt[0]) : Number(pt.x ?? 0),
+    Array.isArray(pt) ? Number(pt[1]) : Number(pt.y ?? 0),
+  ]);
+  if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
+    pts = pts.slice(0, -1);
+  }
+  if (pts.length < 3) return [];
+
+  const xs = pts.map(p => p[0]);
+  const ys = pts.map(p => p[1]);
+  const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const midY = (Math.min(...ys) + Math.max(...ys)) / 2;
+
+  const cosLat = Math.cos((centerLat * Math.PI) / 180.0);
+  const metersPerDegLng = METERS_PER_DEG_LAT * cosLat;
+
+  return pts.map(([x, y]) => {
+    const dxFt = x - midX;
+    const dyFt = flipY ? (midY - y) : (y - midY);
+    const lat = centerLat + (dyFt / FEET_PER_METER) / METERS_PER_DEG_LAT;
+    const lng = centerLng + (dxFt / FEET_PER_METER) / metersPerDegLng;
+    return [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
+  });
+}
+
+/**
+ * Builds a coordinate projector from a CAD/layoutModel polygon frame onto the drawn satelliteCoords frame.
+ */
+export function createCadToSatelliteProjector(cadBoundaryPolygon, satelliteCoords, metricsRefCenter) {
+  if (
+    !Array.isArray(cadBoundaryPolygon) ||
+    cadBoundaryPolygon.length < 3 ||
+    !Array.isArray(satelliteCoords) ||
+    satelliteCoords.length < 3
+  ) {
+    return (x, y) => cadPointToGeoPoint(x, y, metricsRefCenter);
+  }
+
+  let cadPts = cadBoundaryPolygon.map(pt => [
+    Array.isArray(pt) ? Number(pt[0]) : Number(pt.x ?? 0),
+    Array.isArray(pt) ? Number(pt[1]) : Number(pt.y ?? 0),
+  ]);
+  if (cadPts.length > 3 && cadPts[0][0] === cadPts[cadPts.length - 1][0] && cadPts[0][1] === cadPts[cadPts.length - 1][1]) {
+    cadPts = cadPts.slice(0, -1);
+  }
+
+  let satPts = [...satelliteCoords];
+  if (satPts.length > 3 && satPts[0][0] === satPts[satPts.length - 1][0] && satPts[0][1] === satPts[satPts.length - 1][1]) {
+    satPts = satPts.slice(0, -1);
+  }
+
+  const cadXs = cadPts.map(p => p[0]);
+  const cadYs = cadPts.map(p => p[1]);
+  const cadMinX = Math.min(...cadXs);
+  const cadMaxX = Math.max(...cadXs);
+  const cadMinY = Math.min(...cadYs);
+  const cadMaxY = Math.max(...cadYs);
+  const cadW = Math.max(1, cadMaxX - cadMinX);
+  const cadH = Math.max(1, cadMaxY - cadMinY);
+
+  // Check whether cadBoundaryPolygon is Y-down (image/SVG) relative to satelliteCoords (lat = north-up)
+  const satLats = satPts.map(p => p[0]);
+  const satLngs = satPts.map(p => p[1]);
+  const satMinLat = Math.min(...satLats);
+  const satMaxLat = Math.max(...satLats);
+  const satMinLng = Math.min(...satLngs);
+  const satMaxLng = Math.max(...satLngs);
+  const satSpanLat = Math.max(1e-7, satMaxLat - satMinLat);
+  const satSpanLng = Math.max(1e-7, satMaxLng - satMinLng);
+
+  // Compare first vertex Y orientation to auto-detect whether CAD Y is flipped relative to Lat
+  let flipY = false;
+  if (cadPts.length === satPts.length) {
+    const cadNormY0 = (cadPts[0][1] - cadMinY) / cadH;
+    const satNormLat0 = (satPts[0][0] - satMinLat) / satSpanLat;
+    // If CAD top (normY ~ 0) corresponds to Satellite north (normLat ~ 1), flipY is true
+    if (Math.abs((1 - cadNormY0) - satNormLat0) < Math.abs(cadNormY0 - satNormLat0)) {
+      flipY = true;
+    }
+  }
+
+  // If no flip and CAD origin already matches geoPolygonToCadPolygon (starts near 20,20), use exact metric projection
+  if (!flipY && Math.abs(cadMinX - 20) < 2 && Math.abs(cadMinY - 20) < 2 && metricsRefCenter) {
+    return (x, y) => cadPointToGeoPoint(x, y, metricsRefCenter);
+  }
+
+  return (x, y) => {
+    const normX = (x - cadMinX) / cadW;
+    const normY = (y - cadMinY) / cadH;
+    const lat = satMinLat + (flipY ? (1 - normY) : normY) * satSpanLat;
+    const lng = satMinLng + normX * satSpanLng;
+    return [lat, lng];
+  };
+}
+
+/**
  * Checks if a point [x, y] or [lat, lng] is strictly inside a polygon using ray-casting.
  */
 export function isPointInPolygon(point, polygon) {

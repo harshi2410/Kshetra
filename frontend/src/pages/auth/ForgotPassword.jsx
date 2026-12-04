@@ -50,7 +50,7 @@ export default function ForgotPassword() {
             </div>
             
             <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-[var(--color-text-primary)]">
-              Land<span className="text-[var(--color-primary)]">OS</span>
+              <span className="text-[var(--color-primary)]">Kshetra</span>
             </h1>
           </div>
 
@@ -100,7 +100,7 @@ export default function ForgotPassword() {
                 <Input
                   label="Registered Email Address"
                   type="email"
-                  placeholder="name@landos.com"
+                  placeholder="name@kshetra.app"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
@@ -144,7 +144,7 @@ export default function ForgotPassword() {
 
       {/* Footer */}
       <footer className="py-4 text-center text-xs text-[var(--color-text-muted)] border-t border-[var(--color-border-subtle)]/50 z-10 bg-[var(--color-bg-app)]/80">
-        LandOS Enterprise Suite &bull; Password Recovery
+        Kshetra Enterprise Suite &bull; Password Recovery
       </footer>
     </div>
   );

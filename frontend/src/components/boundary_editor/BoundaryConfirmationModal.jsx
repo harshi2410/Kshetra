@@ -22,7 +22,8 @@ import {
   ChevronDown,
   ChevronUp,
   Settings2,
-  Cpu
+  Cpu,
+  Upload
 } from 'lucide-react';
 import projectService from '../../services/projectService';
 
@@ -67,6 +68,8 @@ export default function BoundaryConfirmationModal({
 
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const [localImageUrl, setLocalImageUrl] = useState(null);
   const [scale, setScale] = useState(1.0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDraggingVertex, setIsDraggingVertex] = useState(false);
@@ -131,6 +134,30 @@ export default function BoundaryConfirmationModal({
     });
   }, []);
 
+  const applyDetectedResult = useCallback((res) => {
+    const boundaryPoints = res?.polygon || res?.detectedBoundary || res?.polygonVertices;
+    if (boundaryPoints && Array.isArray(boundaryPoints) && boundaryPoints.length >= 3) {
+      let pts = boundaryPoints;
+      if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
+        pts = pts.slice(0, -1);
+      }
+      setPolygon(pts);
+      setHistory([pts]);
+      setIsLocked(false);
+      setMeta({
+        shapeType: res.shapeType || 'IRREGULAR',
+        vertexCount: pts.length,
+        areaSqft: res.areaSqft || 0,
+        perimeterFt: res.perimeterFt || 0,
+        confidence: res.confidence || 0.95,
+        isConcave: res.isConcave || false,
+        concavityRatio: res.concavityRatio || 1.0,
+        statusMessage: res.statusMessage || 'Detected authentic land boundary contour.'
+      });
+      setTimeout(() => fitPolygonToView(pts), 50);
+    }
+  }, [fitPolygonToView]);
+
   const handleAutoDetect = useCallback(async (customParams = null) => {
     setDetecting(true);
     try {
@@ -141,32 +168,43 @@ export default function BoundaryConfirmationModal({
         sensitivity
       };
       const res = await projectService.detectBoundary(projectId, params);
-      const boundaryPoints = res?.polygon || res?.detectedBoundary || res?.polygonVertices;
-      if (boundaryPoints && Array.isArray(boundaryPoints) && boundaryPoints.length >= 3) {
-        let pts = boundaryPoints;
-        if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
-          pts = pts.slice(0, -1);
-        }
-        setPolygon(pts);
-        setHistory([pts]);
-        setMeta({
-          shapeType: res.shapeType || 'IRREGULAR',
-          vertexCount: pts.length,
-          areaSqft: res.areaSqft || 0,
-          perimeterFt: res.perimeterFt || 0,
-          confidence: res.confidence || 0.95,
-          isConcave: res.isConcave || false,
-          concavityRatio: res.concavityRatio || 1.0,
-          statusMessage: res.statusMessage || 'Detected authentic land boundary contour.'
-        });
-        setTimeout(() => fitPolygonToView(pts), 50);
-      }
+      applyDetectedResult(res);
     } catch (err) {
       console.error('Boundary detection error:', err);
     } finally {
       setDetecting(false);
     }
-  }, [projectId, detectionMode, epsilonRatio, minAreaRatio, sensitivity, fitPolygonToView]);
+  }, [projectId, detectionMode, epsilonRatio, minAreaRatio, sensitivity, applyDetectedResult]);
+
+  const handleUploadBlueprint = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+
+    if (file.type?.startsWith('image/')) {
+      const previewUrl = URL.createObjectURL(file);
+      setLocalImageUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return previewUrl;
+      });
+    } else {
+      setLocalImageUrl(null);
+    }
+
+    setDetecting(true);
+    try {
+      const res = await projectService.detectBoundaryFromUpload(projectId, file, {
+        detectionMode,
+        epsilonRatio,
+        minAreaRatio,
+      });
+      applyDetectedResult(res);
+    } catch (err) {
+      alert(`Boundary detection failed: ${err.message}`);
+    } finally {
+      setDetecting(false);
+    }
+  };
 
   // Auto-detect boundary on open
   useEffect(() => {
@@ -723,6 +761,27 @@ export default function BoundaryConfirmationModal({
               Reset
             </button>
 
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.pdf,.tiff"
+              onChange={handleUploadBlueprint}
+              style={{ display: 'none' }}
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={detecting}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '5px',
+                padding: '6px 10px', borderRadius: '6px', fontSize: '0.74rem', fontWeight: 700,
+                border: '1px solid var(--df-border)', background: 'var(--df-card-bg)', color: 'var(--df-text)',
+                cursor: detecting ? 'wait' : 'pointer'
+              }}
+              title="Upload CAD blueprint, satellite image, or site drawing to detect boundary"
+            >
+              <Upload style={{ width: '13px', height: '13px', color: 'var(--df-accent)' }} /> Upload Image
+            </button>
+
             <button
               onClick={() => handleAutoDetect()}
               disabled={detecting}
@@ -922,12 +981,12 @@ export default function BoundaryConfirmationModal({
             >
               <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
                 {/* Optional Background Image / Blueprint */}
-                {imageUrl && (
+                {(localImageUrl || imageUrl) && (
                   <image
-                    href={imageUrl}
+                    href={localImageUrl || imageUrl}
                     x="0"
                     y="0"
-                    opacity="0.5"
+                    opacity="0.55"
                     style={{ pointerEvents: 'none' }}
                   />
                 )}

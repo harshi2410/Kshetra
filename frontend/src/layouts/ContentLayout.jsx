@@ -205,7 +205,7 @@ export default function ContentLayout() {
               {activeProject?.name || `Project Workspace`}
             </div>
             <div style={{ fontSize: '10.5px', color: 'var(--df-text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activeProject?.location || 'LandOS Workspace'}
+              {activeProject?.location || 'Kshetra Workspace'}
             </div>
           </div>
         )}
@@ -347,11 +347,8 @@ export default function ContentLayout() {
             textDecoration: 'none', flexShrink: 0,
           }}
         >
-          <span style={{ fontSize: '18px', fontWeight: 800, fontFamily: 'var(--font-display)', letterSpacing: '-0.02em', color: 'var(--df-text)' }}>
-            Land
-          </span>
           <span style={{ fontSize: '18px', fontWeight: 800, fontFamily: 'var(--font-display)', letterSpacing: '-0.02em', color: 'var(--df-accent)' }}>
-            OS
+            Kshetra
           </span>
         </Link>
 
@@ -510,8 +507,8 @@ export default function ContentLayout() {
                   animation: 'landos-fade-in 0.15s ease-out',
                 }}>
                   <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--df-border)' }}>
-                    <p style={{ fontSize: '12px', fontWeight: 600, color: 'var(--df-text)', margin: 0 }}>{user?.name || 'Shivam Admin'}</p>
-                    <p style={{ fontSize: '11px', color: 'var(--df-text-muted)', margin: '2px 0 0', wordBreak: 'break-all' }}>{user?.email || 'admin@landos.com'}</p>
+                    <p style={{ fontSize: '12px', fontWeight: 600, color: 'var(--df-text)', margin: 0 }}>{user?.name || 'Kshetra User'}</p>
+                    <p style={{ fontSize: '11px', color: 'var(--df-text-muted)', margin: '2px 0 0', wordBreak: 'break-all' }}>{user?.email || ''}</p>
                     {user?.auth_provider === 'google' && (
                       <span style={{
                         display: 'inline-block',

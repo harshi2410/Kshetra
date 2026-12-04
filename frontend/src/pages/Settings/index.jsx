@@ -8,8 +8,8 @@ export default function Settings() {
   const { user } = useAuth();
 
   const [orgForm, setOrgForm] = useState({
-    companyName: 'LandOS Real Estate Infrastructure LLP',
-    contactEmail: user?.email || 'admin@landos.com',
+    companyName: 'Kshetra Real Estate Infrastructure LLP',
+    contactEmail: user?.email || 'contact@kshetra.app',
     supportPhone: '+91 98230 12345',
     headquarters: 'Senapati Bapat Road, Shivaji Nagar, Pune, Maharashtra 411016',
     defaultAreaUnit: 'Square Feet (SQFT)',

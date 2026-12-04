@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { AlertCircle, Eye, EyeOff, Map, TrendingUp, Users, Shield, X, ExternalLink, Key, Sparkles, Check } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Map, TrendingUp, Users, Shield, X, ExternalLink, Key, Check } from 'lucide-react';
 import useAuth from '../../auth/useAuth';
-import { getGoogleClientId, setGoogleClientId, triggerGoogleBrowserAuth } from '../../auth/googleAuth';
+import { resolveGoogleClientId, setGoogleClientId, triggerGoogleBrowserAuth } from '../../auth/googleAuth';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -53,16 +53,19 @@ export default function Login() {
 
   const handleGoogleSignIn = async (overrideClientId = null) => {
     setAuthError('');
-    const clientId = overrideClientId || getGoogleClientId();
-
-    if (!clientId) {
-      setShowConfigModal(true);
-      return;
-    }
-
     setGoogleLoading(true);
     try {
-      const account = await triggerGoogleBrowserAuth();
+      const explicitClientId =
+        typeof overrideClientId === 'string' && overrideClientId.trim()
+          ? overrideClientId.trim()
+          : null;
+      const clientId = explicitClientId || (await resolveGoogleClientId());
+      if (!clientId) {
+        setShowConfigModal(true);
+        return;
+      }
+
+      const account = await triggerGoogleBrowserAuth(clientId);
       await loginWithGoogle({
         access_token: account.access_token,
         email: account.email,
@@ -77,24 +80,6 @@ export default function Login() {
       } else {
         setAuthError(err.message || 'Google sign-in was cancelled or failed.');
       }
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
-  const handleDemoGoogleSignIn = async () => {
-    setGoogleLoading(true);
-    setShowConfigModal(false);
-    try {
-      await loginWithGoogle({
-        email: 'alexander.wright@gmail.com',
-        name: 'Alexander Wright',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
-        rememberMe,
-      });
-      navigate(from, { replace: true });
-    } catch (err) {
-      setAuthError(err.message || 'Demo Google sign-in failed.');
     } finally {
       setGoogleLoading(false);
     }
@@ -171,11 +156,11 @@ export default function Login() {
             ENTERPRISE
           </span>
           <h1 style={{
-            fontSize: '3.5rem', fontWeight: 300, lineHeight: 1.15,
+            fontSize: '3.5rem', fontWeight: 700, lineHeight: 1.15,
             letterSpacing: '-0.03em', color: '#FFFFFF',
             margin: '8px 0 0', fontFamily: 'var(--font-display)',
           }}>
-            Land<span style={{ fontWeight: 700 }}>OS</span>
+            Kshetra
           </h1>
           <p style={{
             fontSize: '1.05rem', color: 'rgba(255,255,255,0.65)',
@@ -209,7 +194,7 @@ export default function Login() {
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         }}>
           <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.35)' }}>
-            © 2025 LandOS. All rights reserved.
+            © 2025 Kshetra. All rights reserved.
           </span>
           <span style={{
             fontSize: '10px', fontWeight: 700, letterSpacing: '0.12em',
@@ -244,7 +229,7 @@ export default function Login() {
               Welcome back
             </h2>
             <p style={{ fontSize: '14px', color: 'var(--df-text-muted)', margin: 0 }}>
-              Sign in to your LandOS workspace
+              Sign in to your Kshetra workspace
             </p>
           </div>
 
@@ -253,7 +238,7 @@ export default function Login() {
             id="login-google"
             type="button"
             disabled={loading || googleLoading}
-            onClick={handleGoogleSignIn}
+            onClick={() => handleGoogleSignIn()}
             style={{
               width: '100%',
               height: '46px',
@@ -301,18 +286,6 @@ export default function Login() {
             <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--df-border)' }} />
           </div>
 
-          {/* Quick fill hint */}
-          <div style={{
-            padding: '8px 12px', borderRadius: '6px', marginBottom: '20px',
-            backgroundColor: 'var(--df-accent-soft)',
-            border: '1px solid rgba(122,30,58,0.15)',
-            fontSize: '12px', color: 'var(--df-accent)',
-            display: 'flex', alignItems: 'center', gap: '8px',
-          }}>
-            <Shield style={{ width: '13px', height: '13px', flexShrink: 0 }} />
-            <span>Use <strong>admin@landos.com</strong> / <strong>admin123</strong></span>
-          </div>
-
           {/* Error */}
           {authError && (
             <div style={{
@@ -335,7 +308,7 @@ export default function Login() {
                       border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline'
                     }}
                   >
-                    Configure Google OAuth Client ID or test via Dev Mode →
+                    Configure Google OAuth Client ID →
                   </button>
                 )}
               </div>
@@ -355,7 +328,7 @@ export default function Login() {
                 type="email"
                 value={email}
                 onChange={e => { setEmail(e.target.value); setErrors(p => ({ ...p, email: '' })); }}
-                placeholder="admin@landos.com"
+                placeholder="you@company.com"
                 autoComplete="email"
                 style={inputStyle(errors.email)}
                 onFocus={e => { e.target.style.borderColor = 'var(--df-accent)'; e.target.style.boxShadow = '0 0 0 3px var(--df-accent-soft)'; }}
@@ -452,7 +425,7 @@ export default function Login() {
                   }} />
                   Signing in…
                 </>
-              ) : 'Sign in to LandOS'}
+              ) : 'Sign in to Kshetra'}
             </button>
 
           </form>
@@ -485,7 +458,7 @@ export default function Login() {
           {/* Footer note */}
           <p style={{ fontSize: '11.5px', color: 'var(--df-text-muted)', textAlign: 'center', marginTop: '1.75rem' }}>
             Protected by enterprise-grade security.
-            <br />Contact your administrator to reset access.
+            <br />Sign in with Google or your Kshetra account.
           </p>
         </div>
       </div>
@@ -534,7 +507,7 @@ export default function Login() {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>Google Sign-In Configuration</h3>
-                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--df-text-muted, #9ca3af)' }}>OAuth 2.0 Web Client Setup & Dev Mode</p>
+                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--df-text-muted, #9ca3af)' }}>OAuth 2.0 Web Client Setup</p>
                 </div>
               </div>
               <button
@@ -548,52 +521,6 @@ export default function Login() {
 
             {/* Modal Body */}
             <div style={{ padding: '22px' }}>
-              {/* Option 1: Dev Mode instant sign in */}
-              <div style={{
-                padding: '14px 16px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(122, 30, 58, 0.12)',
-                border: '1px solid rgba(122, 30, 58, 0.3)',
-                marginBottom: '20px',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--df-accent, #c93b67)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Sparkles style={{ width: '14px', height: '14px' }} /> Instant Development Mode
-                  </span>
-                  <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em', backgroundColor: 'var(--df-accent, #c93b67)', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                    Fast Test
-                  </span>
-                </div>
-                <p style={{ fontSize: '12px', color: 'var(--df-text-soft, #d1d5db)', margin: '0 0 12px', lineHeight: 1.4 }}>
-                  Test the entire post-login experience (dashboard, Google avatar, session persistence, role permissions) right now without setting up Google Cloud keys.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleDemoGoogleSignIn}
-                  style={{
-                    width: '100%', height: '40px',
-                    backgroundColor: 'var(--df-accent, #7A1E3A)',
-                    color: '#ffffff',
-                    border: 'none', borderRadius: '6px',
-                    fontSize: '13px', fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                    boxShadow: '0 2px 8px rgba(122, 30, 58, 0.3)',
-                  }}
-                >
-                  <Sparkles style={{ width: '14px', height: '14px' }} />
-                  Sign In with Demo Google Account
-                </button>
-              </div>
-
-              {/* Divider */}
-              <div style={{ display: 'flex', alignItems: 'center', margin: '16px 0', gap: '10px' }}>
-                <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--df-border, rgba(255,255,255,0.1))' }} />
-                <span style={{ fontSize: '11px', color: 'var(--df-text-muted, #9ca3af)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>OR CONNECT REAL GOOGLE CLIENT ID</span>
-                <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--df-border, rgba(255,255,255,0.1))' }} />
-              </div>
-
-              {/* Option 2: Enter Client ID */}
               <form onSubmit={handleSaveAndConnect} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 500, marginBottom: '6px', color: 'var(--df-text-soft, #d1d5db)' }}>
@@ -672,7 +599,7 @@ export default function Login() {
                 <ol style={{ margin: 0, paddingLeft: '16px' }}>
                   <li>In Google Cloud Console, click <strong>Create Credentials &gt; OAuth client ID</strong>.</li>
                   <li>Select <strong>Web application</strong>.</li>
-                  <li>Under <strong>Authorized JavaScript origins</strong>, add <code>http://localhost:5173</code>.</li>
+                  <li>Under <strong>Authorized JavaScript origins</strong>, add <code>{typeof window !== 'undefined' ? window.location.origin : 'https://your-domain.com'}</code>.</li>
                   <li>Paste the generated Client ID above or in <code>frontend/.env</code>.</li>
                 </ol>
               </div>

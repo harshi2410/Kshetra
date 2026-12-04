@@ -24,6 +24,18 @@ class GoogleAuthResponse(BaseModel):
     user: dict
     token: str
 
+
+@router.get("/config", summary="Public authentication configuration")
+def get_auth_config():
+    """Returns non-sensitive public OAuth client configuration for hosted frontends."""
+    client_id = settings.GOOGLE_CLIENT_ID or ""
+    if client_id.startswith("YOUR_CLIENT_ID"):
+        client_id = ""
+    return {
+        "googleClientId": client_id,
+    }
+
+
 @router.post("/google", response_model=GoogleAuthResponse, summary="Authenticate or Register via Google OAuth")
 async def authenticate_google(
     payload: GoogleAuthRequest,

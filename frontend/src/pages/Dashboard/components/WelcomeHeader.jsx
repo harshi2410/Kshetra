@@ -34,7 +34,7 @@ export default function WelcomeHeader() {
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-primary)]">
             <span className="inline-flex items-center gap-1 bg-[var(--color-primary)]/10 px-2.5 py-1 rounded-full text-[11px]">
               <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent-dark)]" />
-              LandOS Executive Command
+              Kshetra Executive Command
             </span>
             <span className="text-[var(--color-text-muted)]">•</span>
             <span className="inline-flex items-center gap-1.5 text-[var(--color-text-secondary)] font-normal normal-case">

@@ -14,7 +14,7 @@ import math
 from typing import List, Dict, Any, Optional
 from shapely.geometry import Polygon as ShapelyPolygon, box as shapely_box, Point as ShapelyPoint, MultiPolygon
 from shapely.ops import unary_union
-from .land_parser import ParsedLand, Point, BoundingBox
+from .land_parser import ParsedLand, Point, BoundingBox, extract_largest_polygon
 from .road_network_generator import RoadNetwork
 
 
@@ -234,8 +234,7 @@ class AmenityPlacer:
                 if not occupied_union.is_empty:
                     candidate_zone = candidate_zone.difference(occupied_union)
 
-                if isinstance(candidate_zone, MultiPolygon):
-                    candidate_zone = max(candidate_zone.geoms, key=lambda g: g.area)
+                candidate_zone = extract_largest_polygon(candidate_zone)
 
                 if candidate_zone and not candidate_zone.is_empty and candidate_zone.area >= (target_sqft * 0.70):
                     zone_geom = candidate_zone
@@ -246,13 +245,13 @@ class AmenityPlacer:
         if zone_geom is None or zone_geom.is_empty or zone_geom.area < 30.0:
             return None
 
-        poly = zone_geom
-        if isinstance(poly, MultiPolygon):
-            poly = max(poly.geoms, key=lambda p: p.area)
+        poly = extract_largest_polygon(zone_geom)
+        if poly is None or poly.is_empty or poly.area < 30.0:
+            return None
 
         if not poly.is_valid:
-            poly = poly.buffer(0)
-        if poly.is_empty or poly.area < 30.0:
+            poly = extract_largest_polygon(poly.buffer(0))
+        if poly is None or poly.is_empty or poly.area < 30.0:
             return None
 
         coords = list(poly.exterior.coords)

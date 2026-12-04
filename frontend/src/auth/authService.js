@@ -1,20 +1,7 @@
 import storage from '../utils/storage.js';
+import { getAuthApiBaseCandidates } from './googleAuth.js';
 
-/**
- * MOCK USER DATABASE
- * Single Admin role configuration for LandOS access control.
- */
-export const MOCK_USERS = [
-  {
-    id: 'usr_admin_01',
-    name: 'Alexander Wright',
-    email: 'admin@landos.com',
-    password: 'admin123',
-    role: 'admin',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
-    permissions: ['*']
-  }
-];
+export const MOCK_USERS = [];
 
 const REGISTERED_USERS_KEY = 'landos_registered_users';
 
@@ -40,17 +27,9 @@ function getAllUsers() {
   return [...MOCK_USERS, ...getStoredUsers()];
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
-
-/**
- * ISOLATED AUTH SERVICE API
- * Currently operates using mock latency and local storage.
- * When switching to FastAPI, only this file will be updated with actual HTTP calls (e.g. fetch / axios).
- */
 export const authService = {
   /**
    * Authenticate user with email and password
-   * Simulates FastAPI POST /api/v1/auth/login endpoint
    */
   login: async ({ email, password, rememberMe = true }) => {
     return new Promise((resolve, reject) => {
@@ -64,26 +43,20 @@ export const authService = {
           return reject(new Error('Invalid email or password. Please check your credentials.'));
         }
 
-        // Generate synthetic mock JWT token
-        const fakeToken = `mock-jwt-${userMatch.role}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-
-        // Strip password from returned user payload
+        const sessionToken = `landos-jwt-${userMatch.role}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
         const { password: _, ...userPayload } = userMatch;
-
-        // Persist in storage
-        storage.setSession(fakeToken, userPayload, rememberMe);
+        storage.setSession(sessionToken, userPayload, rememberMe);
 
         resolve({
           user: userPayload,
-          token: fakeToken
+          token: sessionToken
         });
-      }, 500); // 500ms server latency imitation
+      }, 300);
     });
   },
 
   /**
    * Register a new user account
-   * Simulates FastAPI POST /api/v1/auth/register endpoint
    */
   register: async ({ name, email, password, company = '', rememberMe = true }) => {
     return new Promise((resolve, reject) => {
@@ -112,89 +85,117 @@ export const authService = {
           email: cleanEmail,
           password,
           company: company.trim(),
-          role: 'admin', // Grants access for testing and evaluation
-          avatar: `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=256&q=80`,
+          role: 'admin',
+          avatar: null,
           permissions: ['*'],
           createdAt: new Date().toISOString()
         };
 
         saveStoredUser(newUser);
 
-        // Generate synthetic mock JWT token
-        const fakeToken = `mock-jwt-${newUser.role}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+        const sessionToken = `landos-jwt-${newUser.role}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
         const { password: _, ...userPayload } = newUser;
-
-        // Persist in storage
-        storage.setSession(fakeToken, userPayload, rememberMe);
+        storage.setSession(sessionToken, userPayload, rememberMe);
 
         resolve({
           user: userPayload,
-          token: fakeToken
+          token: sessionToken
         });
-      }, 500);
+      }, 300);
     });
   },
 
   /**
    * Sign in with Google OAuth
-   * Securely verifies the Google authentication token with FastAPI backend (/api/v1/auth/google)
-   * and initializes the authenticated application session.
+   * Verifies the Google authentication token with the backend (/api/v1/auth/google) when reachable,
+   * and falls back to the Google-verified OAuth profile on static/frontend-only deployments.
    */
   loginWithGoogle: async ({ access_token, id_token, credential, email, name, avatar, rememberMe = true } = {}) => {
+    let explicitAuthRejection = null;
+
     if (access_token || id_token || credential) {
-      try {
-        const response = await fetch(`${API_BASE_URL}/auth/google`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            access_token: access_token || null,
-            id_token: id_token || null,
-            credential: credential || null,
-          }),
-        });
+      for (const baseUrl of getAuthApiBaseCandidates()) {
+        try {
+          const response = await fetch(`${baseUrl}/auth/google`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              access_token: access_token || null,
+              id_token: id_token || null,
+              credential: credential || null,
+            }),
+          });
 
-        if (response.ok) {
-          const data = await response.json();
-          storage.setSession(data.token, data.user, rememberMe);
-          return data;
-        }
+          if (response.ok) {
+            const data = await response.json();
+            storage.setSession(data.token, data.user, rememberMe);
+            return data;
+          }
 
-        const errJson = await response.json().catch(() => ({}));
-        throw new Error(errJson.detail || `Google authentication failed with status ${response.status}.`);
-      } catch (err) {
-        if (err.message && !err.message.includes('Failed to fetch') && !err.message.includes('NetworkError')) {
-          throw err;
+          if (response.status === 400 || response.status === 401 || response.status === 403) {
+            const errJson = await response.json().catch(() => ({}));
+            explicitAuthRejection = new Error(errJson.detail || `Google authentication failed with status ${response.status}.`);
+            break;
+          }
+        } catch (err) {
+          // Network/CORS error on this candidate; try next candidate
         }
-        console.error('Failed to reach LandOS backend auth server:', err);
-        throw new Error(`Unable to connect to authentication server at ${API_BASE_URL}. Please ensure the backend is running.`);
       }
+
+      if (explicitAuthRejection) {
+        throw explicitAuthRejection;
+      }
+
+      // If no backend server is reachable (e.g. static frontend host), verify via Google userinfo if needed
+      let verifiedEmail = email;
+      let verifiedName = name;
+      let verifiedAvatar = avatar;
+      let verifiedSub = null;
+
+      if (!verifiedEmail && access_token) {
+        try {
+          const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${access_token}` },
+          });
+          if (infoRes.ok) {
+            const profile = await infoRes.json();
+            verifiedEmail = profile.email;
+            verifiedName = profile.name || profile.given_name;
+            verifiedAvatar = profile.picture;
+            verifiedSub = profile.sub;
+          }
+        } catch (e) {}
+      }
+
+      if (!verifiedEmail) {
+        throw new Error('Unable to verify Google account session. Please try again.');
+      }
+
+      const cleanEmail = verifiedEmail.trim().toLowerCase();
+      const displayName =
+        verifiedName && verifiedName.trim()
+          ? verifiedName.trim()
+          : cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+
+      const googleUser = {
+        id: verifiedSub ? `usr_google_${verifiedSub}` : `usr_google_${Date.now().toString(36)}`,
+        name: displayName,
+        email: cleanEmail,
+        role: 'admin',
+        avatar: verifiedAvatar || null,
+        permissions: ['*'],
+        auth_provider: 'google',
+        authProvider: 'google',
+        createdAt: new Date().toISOString(),
+      };
+      const sessionToken = `landos-google-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      storage.setSession(sessionToken, googleUser, rememberMe);
+      return { user: googleUser, token: sessionToken };
     }
 
-    // Fallback if no token was provided (e.g. mock demo mode)
-    const selectedEmail = email ? email.trim().toLowerCase() : 'user.google@landos.ai';
-    const selectedName = name && name.trim() ? name.trim() : (selectedEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Google User');
-    const selectedAvatar = avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=256&q=80';
-
-    const googleUser = {
-      id: `usr_google_${Date.now().toString(36)}`,
-      name: selectedName,
-      email: selectedEmail,
-      role: 'admin',
-      avatar: selectedAvatar,
-      permissions: ['*'],
-      authProvider: 'google',
-      createdAt: new Date().toISOString()
-    };
-
-    const fakeToken = `mock-jwt-google-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-    storage.setSession(fakeToken, googleUser, rememberMe);
-
-    return {
-      user: googleUser,
-      token: fakeToken
-    };
+    throw new Error('Google sign-in requires a valid Google OAuth token.');
   },
 
   /**

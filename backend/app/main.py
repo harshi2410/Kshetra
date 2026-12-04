@@ -1,12 +1,18 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.api.v1.api import api_router
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 import logging
 
 logger = logging.getLogger(__name__)
+
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+FRONTEND_INDEX_FILE = FRONTEND_DIST_DIR / "index.html"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -27,11 +33,11 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Set up CORS middleware to allow all development origins
+# Set up CORS middleware to support both local development and hosted frontend origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=r"^https?://.*$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -40,14 +46,45 @@ app.add_middleware(
 # Include API v1 router
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
-@app.get("/", tags=["Health Check"])
-def root():
+@app.get("/health", tags=["Health Check"])
+def health():
     return {
         "status": "online",
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "docs_url": "/docs"
     }
+
+@app.get("/", tags=["Health Check"])
+def root(request: Request):
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept and FRONTEND_INDEX_FILE.exists():
+        return FileResponse(str(FRONTEND_INDEX_FILE))
+    return {
+        "status": "online",
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "docs_url": "/docs"
+    }
+
+# Serve built React SPA assets & client-side routes when frontend/dist exists (single-host deployment)
+if FRONTEND_DIST_DIR.exists():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/") or full_path in {"docs", "redoc", "openapi.json"}:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = FRONTEND_DIST_DIR / full_path
+        if full_path and candidate.exists() and candidate.is_file():
+            return FileResponse(str(candidate))
+        if FRONTEND_INDEX_FILE.exists():
+            return FileResponse(str(FRONTEND_INDEX_FILE))
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Frontend bundle not built")
 
 if __name__ == "__main__":
     import uvicorn

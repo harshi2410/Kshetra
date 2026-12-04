@@ -20,7 +20,7 @@ export default function ProtectedRoute({
   if (loading) {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[var(--color-bg-app)]">
-        <Loader size="xl" text="Initializing LandOS Session..." />
+        <Loader size="xl" text="Initializing Kshetra Session..." />
       </div>
     );
   }

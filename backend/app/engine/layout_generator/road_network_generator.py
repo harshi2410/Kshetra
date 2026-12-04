@@ -17,7 +17,10 @@ from shapely.geometry import (
     Polygon as ShapelyPolygon, box as shapely_box, LineString, MultiPolygon, Point as ShapelyPoint
 )
 from shapely.ops import unary_union
-from .land_parser import ParsedLand, Point, BoundingBox, EntryPoint
+from .land_parser import (
+    ParsedLand, Point, BoundingBox, EntryPoint,
+    extract_polygons, extract_largest_polygon
+)
 
 
 class RoadSegment:
@@ -180,19 +183,15 @@ class RoadNetworkGenerator:
         if intersection.is_empty:
             return []
 
-        polys = []
-        if isinstance(intersection, ShapelyPolygon):
-            polys = [intersection]
-        elif isinstance(intersection, MultiPolygon):
-            polys = [p for p in intersection.geoms if p.area >= min_area]
+        polys = [p for p in extract_polygons(intersection) if p.area >= min_area]
 
         segments = []
         for idx, p in enumerate(polys):
             if p.area < min_area:
                 continue
             if not p.is_valid:
-                p = p.buffer(0)
-            if p.is_empty or p.area < min_area:
+                p = extract_largest_polygon(p.buffer(0))
+            if p is None or p.is_empty or p.area < min_area:
                 continue
 
             coords = list(p.exterior.coords)
@@ -356,9 +355,9 @@ class RoadNetworkGenerator:
         inset_distance = max(40.0, min(bbox.width, bbox.height) * 0.22)
         inner_buffered = land_poly.buffer(-inset_distance)
 
-        if inner_buffered and not inner_buffered.is_empty:
+        inner_ring_poly = extract_largest_polygon(inner_buffered)
+        if inner_ring_poly and not inner_ring_poly.is_empty:
             # Use inner polygon boundary to create adaptive loop corridors
-            inner_ring_poly = inner_buffered if isinstance(inner_buffered, ShapelyPolygon) else max(inner_buffered.geoms, key=lambda g: g.area)
             ring_coords = list(inner_ring_poly.exterior.coords)
             
             for idx in range(len(ring_coords) - 1):

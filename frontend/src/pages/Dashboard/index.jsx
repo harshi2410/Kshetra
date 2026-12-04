@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import KpiBanner from './components/KpiBanner';
 import RevenueChart from './components/RevenueChart';
 import PlotDistributionChart from './components/PlotDistributionChart';
@@ -10,9 +10,8 @@ import ActivityTimeline from './components/ActivityTimeline';
 
 import analyticsData from '../../data/analytics.json';
 import projectsData from '../../data/projects.json';
-import customersData from '../../data/customers.json';
-import paymentsData from '../../data/payments.json';
 import documentsData from '../../data/documents.json';
+import plotService from '../../services/plotService';
 import useAuth from '../../auth/useAuth';
 
 const getGreeting = () => {
@@ -26,6 +25,23 @@ const formattedDate = new Date().toLocaleDateString('en-IN', {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const [customersData, setCustomersData] = useState(() => plotService.getAllCustomers());
+  const [paymentsData, setPaymentsData] = useState(() => plotService.getAllPayments());
+
+  useEffect(() => {
+    const sync = () => {
+      setCustomersData(plotService.getAllCustomers());
+      setPaymentsData(plotService.getAllPayments());
+    };
+    window.addEventListener('landos:customers-updated', sync);
+    window.addEventListener('landos:payments-updated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('landos:customers-updated', sync);
+      window.removeEventListener('landos:payments-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', animation: 'landos-fade-in 0.2s ease-out' }}>
@@ -41,7 +57,7 @@ export default function Dashboard() {
             {getGreeting()}, {user?.name?.split(' ')[0] || 'Shivam'} 👋
           </h1>
           <p style={{ fontSize: '12.5px', color: 'var(--df-text-muted)', marginTop: '4px' }}>
-            {formattedDate} · LandOS Executive Overview
+            {formattedDate} · Kshetra Executive Overview
           </p>
         </div>
         <div className="btn-group-responsive" style={{ display: 'flex', gap: '8px' }}>

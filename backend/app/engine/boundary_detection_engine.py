@@ -11,6 +11,7 @@ Never converts irregular land into rectangular bounding boxes (Section 26, 31).
 
 import math
 import logging
+from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple, Union
 import numpy as np
 import cv2
@@ -499,6 +500,21 @@ class BoundaryDetectionEngine:
             "perimeter": meta.get("perimeter", 0.0),
         }
 
+    @staticmethod
+    def resolve_file_path(file_path: str) -> Optional[Path]:
+        """Resolves a stored relative or absolute layout file path across working directories."""
+        if not file_path:
+            return None
+        p = Path(file_path)
+        if p.exists() and p.is_file():
+            return p
+        backend_dir = Path(__file__).resolve().parent.parent.parent
+        rel = file_path.lstrip("/\\")
+        candidate = backend_dir / rel
+        if candidate.exists() and candidate.is_file():
+            return candidate
+        return None
+
     @classmethod
     def detect_from_file(
         cls,
@@ -507,9 +523,40 @@ class BoundaryDetectionEngine:
         min_area_ratio: float = 0.04,
         detection_mode: str = "AUTO"
     ) -> Dict[str, Any]:
-        """Reads image or CAD file from disk and extracts the land boundary polygon."""
+        """Reads image, PDF, or CAD file from disk and extracts the land boundary polygon."""
         try:
-            img = cv2.imread(file_path)
+            resolved = cls.resolve_file_path(file_path)
+            if resolved is None:
+                return {
+                    "isValid": False,
+                    "inputCategory": "FILE_NOT_FOUND",
+                    "statusMessage": f"Layout file not found at {file_path}",
+                    "polygon": [],
+                    "confidence": 0.0
+                }
+
+            ext = resolved.suffix.lower()
+            img = None
+
+            if ext == ".pdf":
+                try:
+                    import pymupdf as fitz
+                    doc = fitz.open(str(resolved))
+                    if len(doc) > 0:
+                        pix = doc[0].get_pixmap(dpi=200)
+                        arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                        if pix.n == 4:
+                            img = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
+                        elif pix.n == 3:
+                            img = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                        else:
+                            img = cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+                    doc.close()
+                except Exception as pdf_err:
+                    logger.warning(f"PDF raster render failed for {resolved}: {pdf_err}")
+            else:
+                img = cv2.imread(str(resolved))
+
             if img is not None:
                 return cls.detect_from_image(
                     img,
@@ -520,7 +567,7 @@ class BoundaryDetectionEngine:
             return {
                 "isValid": False,
                 "inputCategory": "FILE_READ_ERROR",
-                "statusMessage": f"Could not decode image at {file_path}",
+                "statusMessage": f"Could not decode image at {resolved}",
                 "polygon": [],
                 "confidence": 0.0
             }

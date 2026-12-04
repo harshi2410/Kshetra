@@ -7,6 +7,26 @@ from typing import List, Dict, Any, Optional, Tuple
 from shapely.geometry import Polygon as ShapelyPolygon, box as shapely_box, Point as ShapelyPoint
 
 
+def extract_polygons(geom) -> List[ShapelyPolygon]:
+    """Recursively extracts non-empty Polygon geometries from any Shapely geometry."""
+    if geom is None or geom.is_empty:
+        return []
+    if isinstance(geom, ShapelyPolygon):
+        return [geom]
+    if hasattr(geom, "geoms"):
+        polys: List[ShapelyPolygon] = []
+        for g in geom.geoms:
+            polys.extend(extract_polygons(g))
+        return polys
+    return []
+
+
+def extract_largest_polygon(geom) -> Optional[ShapelyPolygon]:
+    """Returns the largest Polygon from a Polygon, MultiPolygon, or GeometryCollection."""
+    polys = extract_polygons(geom)
+    return max(polys, key=lambda g: g.area) if polys else None
+
+
 class Point:
     def __init__(self, x: float, y: float):
         self.x = float(x)

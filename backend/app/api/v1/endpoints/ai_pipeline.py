@@ -85,9 +85,11 @@ def execute_ai_pipeline_job(project_id: str, layout_source_id: str, job_id: str,
 
         # 1. Run perception and reconstruction pipeline
         pipeline_controller_instance.run_full_pipeline(db, project_id, layout_source_id, job_id)
+        db.refresh(project)
 
-        # 2. Update layout variants if planning constraints provided
-        if constraints_dict or project.land_length_ft:
+        # 2. Update layout variants only if constraints provided or no confirmed variants exist yet
+        existing_variants = db.query(GeneratedLayoutVariant).filter(GeneratedLayoutVariant.project_id == project_id).count()
+        if (constraints_dict or existing_variants == 0) and (constraints_dict or project.land_length_ft or project.land_polygon_json):
             try:
                 engine = LayoutGeneratorEngine()
                 target_sqft = (constraints_dict or {}).get("targetPlotSqft", project.desired_plot_size_sqft or 1200.0)

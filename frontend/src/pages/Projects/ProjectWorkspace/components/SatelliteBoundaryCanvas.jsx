@@ -10,6 +10,8 @@ import {
   geoPolygonToCadPolygon,
   cadPolygonToGeoPolygon,
   cadPointToGeoPoint,
+  cadPolygonToGeoPolygonAroundCenter,
+  createCadToSatelliteProjector,
   checkPolygonSelfIntersection,
   resolveProjectLocation,
   isPointInPolygon
@@ -112,7 +114,9 @@ export default function SatelliteBoundaryCanvas({
   const labelsLayerRef = useRef(null);
   const hasFittedRef = useRef(false);
 
-  const hasExistingBoundary = (existingSatelliteCoords && Array.isArray(existingSatelliteCoords) && existingSatelliteCoords.length >= 3) ||
+  const hasExistingBoundary =
+    (existingSatelliteCoords && Array.isArray(existingSatelliteCoords) && existingSatelliteCoords.length >= 3) ||
+    (existingPolygon && Array.isArray(existingPolygon) && existingPolygon.length >= 3) ||
     Boolean(project?.satelliteCoordsJson && (() => {
       try {
         const p = JSON.parse(project.satelliteCoordsJson);
@@ -140,18 +144,33 @@ export default function SatelliteBoundaryCanvas({
         if (Array.isArray(parsed) && parsed.length >= 3) return parsed;
       } catch (e) {}
     }
+    if (existingPolygon && Array.isArray(existingPolygon) && existingPolygon.length >= 3) {
+      const loc = resolveProjectLocation(project);
+      return cadPolygonToGeoPolygonAroundCenter(existingPolygon, loc.lat, loc.lng, true);
+    }
     return [];
   });
 
-  // Sync coords if prop updates from parent
+  // Sync coords if prop updates from parent (either direct satelliteCoords or detected CAD/image existingPolygon)
   useEffect(() => {
     if (existingSatelliteCoords && Array.isArray(existingSatelliteCoords) && existingSatelliteCoords.length >= 3) {
       setSatelliteCoords(existingSatelliteCoords);
       if (activeTool === 'DRAW') {
         setActiveTool('VIEW');
       }
+      hasFittedRef.current = false;
+    } else if (existingPolygon && Array.isArray(existingPolygon) && existingPolygon.length >= 3) {
+      const loc = resolveProjectLocation(project);
+      const projected = cadPolygonToGeoPolygonAroundCenter(existingPolygon, loc.lat, loc.lng, true);
+      if (projected.length >= 3) {
+        setSatelliteCoords(projected);
+        if (activeTool === 'DRAW') {
+          setActiveTool('VIEW');
+        }
+        hasFittedRef.current = false;
+      }
     }
-  }, [existingSatelliteCoords]);
+  }, [existingSatelliteCoords, existingPolygon]);
 
   // If layoutModel or variants arrive with plots, switch activeTool to VIEW so plots and roads remain visible
   useEffect(() => {
@@ -571,6 +590,17 @@ export default function SatelliteBoundaryCanvas({
     // Render CAD plot to Lat/Lng strictly inside the drawn satellite boundary
     if (layoutModel && layoutModel.plots && metrics.refCenter) {
       const { refCenter } = metrics;
+      const projectPoint = createCadToSatelliteProjector(
+        layoutModel.boundary?.polygon || existingPolygon,
+        satelliteCoords,
+        refCenter
+      );
+      const projectPolygon = (pts) =>
+        (pts || []).map(pt => {
+          const x = Array.isArray(pt) ? Number(pt[0]) : Number(pt.x ?? 0);
+          const y = Array.isArray(pt) ? Number(pt[1]) : Number(pt.y ?? 0);
+          return projectPoint(x, y);
+        });
 
       // 1. Draw Roads (Crisp demarcated corridor with translucent asphalt so ground is visible)
       if (layoutModel.roads && Array.isArray(layoutModel.roads)) {
@@ -609,7 +639,7 @@ export default function SatelliteBoundaryCanvas({
           const roadWidth = road.widthFt || 30;
 
           if (rawPoly && Array.isArray(rawPoly) && rawPoly.length >= 3) {
-            const geoRoad = cadPolygonToGeoPolygon(rawPoly, refCenter);
+            const geoRoad = projectPolygon(rawPoly);
             if (geoRoad.length >= 3) {
               const roadPoly = L.polygon(geoRoad, {
                 color: '#475569',
@@ -666,8 +696,8 @@ export default function SatelliteBoundaryCanvas({
             const ex = road.end.x !== undefined ? road.end.x : (Array.isArray(road.end) ? road.end[0] : null);
             const ey = road.end.y !== undefined ? road.end.y : (Array.isArray(road.end) ? road.end[1] : null);
             if (sx !== null && sy !== null && ex !== null && ey !== null) {
-              const geoStart = cadPointToGeoPoint(sx, sy, refCenter);
-              const geoEnd = cadPointToGeoPoint(ex, ey, refCenter);
+              const geoStart = projectPoint(sx, sy);
+              const geoEnd = projectPoint(ex, ey);
               if (geoStart && geoEnd) {
                 const centerLine = L.polyline([geoStart, geoEnd], {
                   color: '#fef08a',
@@ -687,7 +717,7 @@ export default function SatelliteBoundaryCanvas({
       if (layoutModel.amenities && Array.isArray(layoutModel.amenities)) {
         layoutModel.amenities.forEach(am => {
           if (am.polygon && Array.isArray(am.polygon)) {
-            const geoAm = cadPolygonToGeoPolygon(am.polygon, refCenter);
+            const geoAm = projectPolygon(am.polygon);
             if (geoAm.length >= 3) {
               const isGreen = am.type === 'GARDEN' || am.type === 'OPEN_SPACE' || !am.type;
               const amPoly = L.polygon(geoAm, {
@@ -743,7 +773,7 @@ export default function SatelliteBoundaryCanvas({
         const cadPoly = plot.polygon || plot.coordinates;
         if (!cadPoly || cadPoly.length < 3) return;
 
-        const geoPoly = cadPolygonToGeoPolygon(cadPoly, refCenter);
+        const geoPoly = projectPolygon(cadPoly);
         if (geoPoly.length < 3) return;
 
         // Centroid of plot
@@ -973,28 +1003,49 @@ export default function SatelliteBoundaryCanvas({
       const centerLat = center ? Number(center.lat.toFixed(6)) : (satelliteCoords[0]?.[0] || initialLoc.lat);
       const centerLng = center ? Number(center.lng.toFixed(6)) : (satelliteCoords[0]?.[1] || initialLoc.lng);
 
-      const res = await projectService.detectBoundary(project.id, {
-        centerLat,
-        centerLng,
-        zoom: zoom || 18,
-        detectionMode: 'SATELLITE_AERIAL',
-        satelliteCoords: satelliteCoords.length >= 3 ? satelliteCoords : undefined
-      });
+      // 1. First check if the project has an uploaded CAD / blueprint boundary so Satellite View matches it 1:1
+      let nextSatCoords = null;
+      if (existingPolygon && existingPolygon.length >= 3) {
+        nextSatCoords = cadPolygonToGeoPolygonAroundCenter(existingPolygon, centerLat, centerLng, true);
+      } else {
+        const autoRes = await projectService.detectBoundary(project.id, {
+          detectionMode: 'AUTO'
+        });
+        if (autoRes?.satelliteCoords && Array.isArray(autoRes.satelliteCoords) && autoRes.satelliteCoords.length >= 3) {
+          nextSatCoords = autoRes.satelliteCoords;
+        } else if (autoRes?.polygon && Array.isArray(autoRes.polygon) && autoRes.polygon.length >= 3 && autoRes.inputCategory !== 'WHITE_PAGE_DRAWING') {
+          nextSatCoords = cadPolygonToGeoPolygonAroundCenter(autoRes.polygon, centerLat, centerLng, true);
+        }
+      }
 
-      if (res && res.satelliteCoords && Array.isArray(res.satelliteCoords) && res.satelliteCoords.length >= 3) {
+      // 2. Fallback to satellite parcel detection if no uploaded blueprint boundary was present
+      if (!nextSatCoords || nextSatCoords.length < 3) {
+        const res = await projectService.detectBoundary(project.id, {
+          centerLat,
+          centerLng,
+          zoom: zoom || 18,
+          detectionMode: 'SATELLITE_AERIAL',
+          satelliteCoords: satelliteCoords.length >= 3 ? satelliteCoords : undefined
+        });
+        if (res?.satelliteCoords && Array.isArray(res.satelliteCoords) && res.satelliteCoords.length >= 3) {
+          nextSatCoords = res.satelliteCoords;
+        } else {
+          setValidationError(res?.statusMessage || 'Could not auto-detect boundary at current view. Draw boundary manually using the Draw tool.');
+        }
+      }
+
+      if (nextSatCoords && nextSatCoords.length >= 3) {
         if (plotsLayerGroupRef.current) plotsLayerGroupRef.current.clearLayers();
         if (onClearSatelliteLayout) onClearSatelliteLayout();
 
         pushHistory(satelliteCoords);
-        setSatelliteCoords(res.satelliteCoords);
+        setSatelliteCoords(nextSatCoords);
         setActiveTool('VIEW');
 
-        const bounds = L.latLngBounds(res.satelliteCoords);
+        const bounds = L.latLngBounds(nextSatCoords);
         if (bounds.isValid() && mapRef.current) {
           mapRef.current.fitBounds(bounds, { padding: [50, 50], maxZoom: 19 });
         }
-      } else {
-        setValidationError(res?.statusMessage || 'Could not auto-detect boundary at current view. Draw boundary manually using the Draw tool.');
       }
     } catch (err) {
       setValidationError(`AI boundary detection error: ${err.message}`);

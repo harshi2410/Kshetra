@@ -12,11 +12,13 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
     price:           plot.price || (plot.areaSqft ? plot.areaSqft * 2500 : 2500000),
     status:          plot.status || 'Available',
     customerId:      plot.customerId || '',
-    customerName:    plot.customerName || (isSoldOrReserved ? 'Rajesh Sharma' : ''),
-    customerPhone:   plot.customerPhone || (isSoldOrReserved ? '+91 98765 43210' : ''),
-    customerEmail:   plot.customerEmail || (isSoldOrReserved ? 'rajesh.sharma@email.com' : ''),
+    customerName:    plot.customerName || '',
+    customerPhone:   plot.customerPhone || '',
+    customerEmail:   plot.customerEmail || '',
     customerAddress: plot.customerAddress || '12, MG Road, Pune 411001',
     customerCity:    plot.customerCity || 'Pune',
+    brokerId:        plot.brokerId || '',
+    brokerName:      plot.brokerName || '',
     agreementStatus: plot.agreementStatus || (plot.status === 'Sold' ? 'Registered Sale Deed' : 'Token Recd & Verified'),
     paymentStatus:   plot.paymentStatus || (plot.status === 'Sold' ? '100% Completed' : 'Token Advance Paid'),
     bookingDate:     plot.bookingDate || '2024-03-15',
@@ -24,8 +26,12 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
   });
   const [saving, setSaving] = useState(false);
 
-  // Dynamic customer list
+  // Dynamic customer & seller/broker lists (scoped to this project)
   const [customers, setCustomers] = useState(() => plotService.getAllCustomers());
+  const projectCustomers = customers.filter(
+    c => !plot.projectId || c.projectId === plot.projectId || (plot.customerId && c.id === plot.customerId)
+  );
+  const [brokers] = useState(() => plotService.getAllBrokers());
 
   // Inline Creation Form states
   const [showAddCustomer, setShowAddCustomer] = useState(false);
@@ -45,7 +51,11 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
       return;
     }
 
-    const created = plotService.addCustomer(newCust);
+    const created = plotService.addCustomer({
+      ...newCust,
+      projectId: plot.projectId || 'proj_001',
+      plotNo: plot.plotNo || plot.plotNumber || '',
+    });
     const updatedList = plotService.getAllCustomers();
     setCustomers(updatedList);
     set('customerId', created.id);
@@ -78,8 +88,8 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
 
   const handleStatusChange = (newStatus) => {
     set('status', newStatus);
-    if ((newStatus === 'Sold' || newStatus === 'Reserved') && !form.customerName && customers.length > 0) {
-      const defaultCust = customers[0];
+    if ((newStatus === 'Sold' || newStatus === 'Reserved') && !form.customerName && projectCustomers.length > 0) {
+      const defaultCust = projectCustomers[0];
       set('customerId', defaultCust.id);
       set('customerName', defaultCust.name);
       set('customerPhone', defaultCust.phone);
@@ -95,6 +105,8 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
     try {
       setSaving(true);
       await onSave(plot.id, {
+        plotNo:          plot.plotNo || plot.plotNumber,
+        plotNumber:      plot.plotNumber || plot.plotNo,
         price:           Number(form.price),
         status:          form.status,
         customerId:      form.customerId || null,
@@ -103,6 +115,8 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
         customerEmail:   form.customerEmail || null,
         customerAddress: form.customerAddress || null,
         customerCity:    form.customerCity || null,
+        brokerId:        form.brokerId || null,
+        brokerName:      form.brokerName || null,
         agreementStatus: form.agreementStatus || null,
         paymentStatus:   form.paymentStatus || null,
         bookingDate:     form.bookingDate || null,
@@ -233,6 +247,24 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
             />
           </div>
 
+          {/* Seller / Broker Selector */}
+          <div>
+            <label style={label}>Seller / Channel Partner (Broker)</label>
+            <select
+              style={{ ...sel, height: '34px', fontSize: '0.76rem', color: 'var(--df-text)' }}
+              value={form.brokerId}
+              onChange={e => {
+                const bid = e.target.value;
+                const b = brokers.find(item => item.id === bid);
+                set('brokerId', bid);
+                set('brokerName', b?.name || '');
+              }}
+            >
+              <option value="">— Direct Developer Sale / Select Seller —</option>
+              {brokers.map(b => <option key={b.id} value={b.id}>{b.name} ({b.contactPerson || b.phone})</option>)}
+            </select>
+          </div>
+
           {/* Customer & Buyer Information Section */}
           <div style={{
             background: isSold ? 'rgba(220, 38, 38, 0.03)' : 'var(--df-bg)',
@@ -303,7 +335,7 @@ export default function PlotDrawer({ plot, onClose, onSave }) {
                   onChange={e => handleSelectCustomer(e.target.value)}
                 >
                   <option value="">— Select Registered Customer —</option>
-                  {customers.map(c => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
+                  {projectCustomers.map(c => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
                 </select>
 
                 <input

@@ -1,66 +1,119 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { 
   Search, CreditCard, Plus, Filter, Calendar, CheckCircle2, 
   Clock, FileText, ArrowDownRight, Download, Eye, X, Check, Building2, User, ShieldCheck
 } from 'lucide-react';
-import initialPayments from '../../data/payments.json';
-import customersData from '../../data/customers.json';
 import projectsData from '../../data/projects.json';
+import plotService from '../../services/plotService';
+import projectService from '../../services/projectService';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
-const PAYMENTS_STORAGE_KEY = 'landos_payments_vault';
-
 export default function Payments() {
-  const [payments, setPayments] = useState(() => {
-    try {
-      const saved = localStorage.getItem(PAYMENTS_STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
-    return initialPayments;
-  });
+  const inRouter = useInRouterContext();
+  const [payments, setPayments] = useState(() => plotService.getAllPayments());
+  const [customers, setCustomers] = useState(() => plotService.getAllCustomers());
+  const [projects, setProjects] = useState(projectsData);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [projectFilter, setProjectFilter] = useState('ALL');
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
 
   // New Payment Form state
-  const [form, setForm] = useState({
-    customerId: customersData[0]?.id || 'cust_001',
-    customerName: customersData[0]?.name || 'Rajesh Sharma',
-    projectId: projectsData[0]?.id || 'proj_001',
-    plotId: 'P-01',
-    amount: '',
-    type: 'Down Payment (50%)',
-    method: 'RTGS / NEFT',
-    status: 'Completed',
-    dueDate: new Date().toISOString().split('T')[0],
-    paidDate: new Date().toISOString().split('T')[0],
-    bankName: 'HDFC Bank',
-    transactionRef: '',
-    notes: ''
+  const [form, setForm] = useState(() => {
+    const initialList = plotService.getAllCustomers();
+    return {
+      customerId: initialList[0]?.id || 'cust_001',
+      customerName: initialList[0]?.name || 'Rajesh Sharma',
+      projectId: initialList[0]?.projectId || projectsData[0]?.id || 'proj_001',
+      plotId: initialList[0]?.assignedPlots?.[0] || 'P-01',
+      amount: '',
+      type: 'Down Payment (50%)',
+      method: 'RTGS / NEFT',
+      status: 'Completed',
+      dueDate: new Date().toISOString().split('T')[0],
+      paidDate: new Date().toISOString().split('T')[0],
+      bankName: 'HDFC Bank',
+      transactionRef: '',
+      notes: ''
+    };
   });
 
-  const saveToStorage = (updated) => {
-    setPayments(updated);
-    try {
-      localStorage.setItem(PAYMENTS_STORAGE_KEY, JSON.stringify(updated));
-    } catch (e) {}
-  };
+  useEffect(() => {
+    const syncAll = () => {
+      setPayments(plotService.getAllPayments());
+      setCustomers(plotService.getAllCustomers());
+    };
+    window.addEventListener('landos:customers-updated', syncAll);
+    window.addEventListener('landos:payments-updated', syncAll);
+    window.addEventListener('storage', syncAll);
+
+    projectService.getProjects().then((list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        const merged = [...list];
+        projectsData.forEach((p) => {
+          if (!merged.some((m) => m.id === p.id)) merged.push(p);
+        });
+        setProjects(merged);
+      }
+    }).catch(() => {});
+
+    return () => {
+      window.removeEventListener('landos:customers-updated', syncAll);
+      window.removeEventListener('landos:payments-updated', syncAll);
+      window.removeEventListener('storage', syncAll);
+    };
+  }, []);
 
   const getCustomerName = (cid, fallbackName) => {
+    const c = customers.find(x => x.id === cid);
+    if (c) return c.name;
     if (fallbackName) return fallbackName;
-    const c = customersData.find(x => x.id === cid);
-    return c ? c.name : 'Rajesh Sharma';
+    return cid || 'Customer';
   };
 
   const getProjectName = (pid) => {
-    const p = projectsData.find(x => x.id === pid);
-    return p ? p.name : 'Pune Green Enclave';
+    const p = projects.find(x => x.id === pid);
+    return p ? p.name : (pid || 'Portfolio Project');
+  };
+
+  const projectScopedPayments = useMemo(
+    () => (projectFilter === 'ALL' ? payments : payments.filter(p => p.projectId === projectFilter)),
+    [payments, projectFilter]
+  );
+
+  const customersWithoutPayments = useMemo(() => {
+    const paidIds = new Set(payments.map(p => p.customerId).filter(Boolean));
+    return customers.filter(c => {
+      const matchesProj = projectFilter === 'ALL' || c.projectId === projectFilter || Object.values(c.plotProjects || {}).includes(projectFilter);
+      return matchesProj && !paidIds.has(c.id);
+    });
+  }, [customers, payments, projectFilter]);
+
+  const openRecordForCustomer = (cust = null) => {
+    const target = cust || customers[0];
+    setForm({
+      customerId: target?.id || '',
+      customerName: target?.name || '',
+      projectId: target?.projectId || (projectFilter !== 'ALL' ? projectFilter : projects[0]?.id) || 'proj_001',
+      plotId: target?.assignedPlots?.[0] || 'P-01',
+      amount: '',
+      type: 'Down Payment (50%)',
+      method: 'RTGS / NEFT',
+      status: 'Completed',
+      dueDate: new Date().toISOString().split('T')[0],
+      paidDate: new Date().toISOString().split('T')[0],
+      bankName: 'HDFC Bank',
+      transactionRef: '',
+      notes: ''
+    });
+    setIsRecordModalOpen(true);
   };
 
   const filtered = useMemo(() => {
-    return payments.filter((p) => {
+    return projectScopedPayments.filter((p) => {
       const q = search.toLowerCase();
       const custName = getCustomerName(p.customerId, p.customerName).toLowerCase();
       const projName = getProjectName(p.projectId).toLowerCase();
@@ -68,10 +121,10 @@ export default function Payments() {
       const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
       return matchSearch && matchStatus;
     });
-  }, [payments, search, statusFilter]);
+  }, [projectScopedPayments, customers, projects, search, statusFilter]);
 
-  const totalCollected = payments.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0);
-  const totalPending = payments.filter(p => p.status === 'Pending').reduce((s, p) => s + Number(p.amount || 0), 0);
+  const totalCollected = projectScopedPayments.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0);
+  const totalPending = projectScopedPayments.filter(p => p.status === 'Pending').reduce((s, p) => s + Number(p.amount || 0), 0);
 
   const handleRecordPayment = (e) => {
     e.preventDefault();
@@ -80,9 +133,7 @@ export default function Payments() {
       return;
     }
 
-    const receiptNo = `REC-${new Date().getFullYear()}-${String(payments.length + 1).padStart(3, '0')}`;
-    const newEntry = {
-      id: `pay_${Date.now()}`,
+    plotService.addPayment({
       customerId: form.customerId,
       customerName: getCustomerName(form.customerId, form.customerName),
       projectId: form.projectId,
@@ -94,31 +145,14 @@ export default function Payments() {
       status: form.status,
       dueDate: form.dueDate,
       paidDate: form.status === 'Completed' ? (form.paidDate || new Date().toISOString().split('T')[0]) : null,
-      receipt: receiptNo,
-      transactionRef: form.transactionRef || `TXN${Date.now().toString().slice(-8)}`,
+      transactionRef: form.transactionRef,
       bankName: form.bankName || 'HDFC Bank',
       notes: form.notes,
-      createdAt: new Date().toISOString()
-    };
-
-    const updated = [newEntry, ...payments];
-    saveToStorage(updated);
-    setIsRecordModalOpen(false);
-    setForm({
-      customerId: customersData[0]?.id || 'cust_001',
-      customerName: customersData[0]?.name || 'Rajesh Sharma',
-      projectId: projectsData[0]?.id || 'proj_001',
-      plotId: 'P-01',
-      amount: '',
-      type: 'Down Payment (50%)',
-      method: 'RTGS / NEFT',
-      status: 'Completed',
-      dueDate: new Date().toISOString().split('T')[0],
-      paidDate: new Date().toISOString().split('T')[0],
-      bankName: 'HDFC Bank',
-      transactionRef: '',
-      notes: ''
     });
+
+    setPayments(plotService.getAllPayments());
+    setCustomers(plotService.getAllCustomers());
+    setIsRecordModalOpen(false);
   };
 
   return (
@@ -138,7 +172,7 @@ export default function Payments() {
               Payment Ledger & Inflow Collections
             </h1>
             <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', background: 'var(--df-accent-soft)', color: 'var(--df-accent)', border: '1px solid rgba(159,18,57,0.25)' }}>
-              {payments.length} Transactions
+              {projectScopedPayments.length} Transactions
             </span>
           </div>
           <p style={{ fontSize: '0.76rem', color: 'var(--df-text-muted)', marginTop: '3px', margin: 0 }}>
@@ -147,7 +181,7 @@ export default function Payments() {
         </div>
 
         <button
-          onClick={() => setIsRecordModalOpen(true)}
+          onClick={() => openRecordForCustomer()}
           style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
             height: '36px', padding: '0 16px', borderRadius: '6px',
@@ -169,7 +203,7 @@ export default function Payments() {
         {[
           { label: 'Total Collections', value: formatCurrency(totalCollected), color: 'var(--df-success)' },
           { label: 'Pending Due Inflows', value: formatCurrency(totalPending), color: '#d97706' },
-          { label: 'Completed Transactions', value: `${payments.filter(p => p.status === 'Completed').length} Receipts`, color: 'var(--df-text)' },
+          { label: 'Completed Transactions', value: `${projectScopedPayments.filter(p => p.status === 'Completed').length} Receipts`, color: 'var(--df-text)' },
           { label: 'Collection Efficiency', value: `${Math.round((totalCollected / (totalCollected + totalPending || 1)) * 100)}%`, color: 'var(--df-accent)' },
         ].map((k, i) => (
           <div
@@ -191,6 +225,41 @@ export default function Payments() {
           </div>
         ))}
       </div>
+
+      {/* ── Newly Registered Customers Awaiting First Payment ── */}
+      {customersWithoutPayments.length > 0 && (
+        <div style={{
+          padding: '10px 14px',
+          backgroundColor: 'var(--df-card-bg)',
+          border: '1px solid rgba(159,18,57,0.25)',
+          borderRadius: '8px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px',
+          flexWrap: 'wrap'
+        }}>
+          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--df-text)' }}>
+            <span style={{ color: 'var(--df-accent)', marginRight: '6px' }}>Registered Buyers Awaiting Payment ({customersWithoutPayments.length}):</span>
+            {customersWithoutPayments.map(c => c.name).join(', ')}
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {customersWithoutPayments.map(c => (
+              <button
+                key={c.id}
+                onClick={() => openRecordForCustomer(c)}
+                style={{
+                  padding: '4px 10px', borderRadius: '5px', border: '1px solid var(--df-accent)',
+                  background: 'var(--df-accent-soft)', color: 'var(--df-accent)',
+                  fontSize: '0.72rem', fontWeight: 800, cursor: 'pointer'
+                }}
+              >
+                + Record for {c.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ── Search & Filter Controls ── */}
       <div style={{
@@ -220,6 +289,21 @@ export default function Payments() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <select
+            aria-label="Filter payments by project"
+            value={projectFilter}
+            onChange={e => setProjectFilter(e.target.value)}
+            style={{
+              height: '32px', padding: '0 10px', borderRadius: '5px',
+              border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+              color: 'var(--df-text)', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer'
+            }}
+          >
+            <option value="ALL">All Projects</option>
+            {projects.map(proj => (
+              <option key={proj.id} value={proj.id}>{proj.name}</option>
+            ))}
+          </select>
           {['ALL', 'Completed', 'Pending'].map((st) => (
             <button
               key={st}
@@ -268,13 +352,31 @@ export default function Payments() {
                 >
                   <td style={{ padding: '12px 14px' }}>
                     <div style={{ fontWeight: 800, color: 'var(--df-text)', fontSize: '0.80rem' }}>{getCustomerName(p.customerId, p.customerName)}</div>
-                    <div style={{ fontSize: '0.70rem', color: 'var(--df-text-muted)', fontFamily: 'var(--font-mono)' }}>{p.receipt || 'REC-PENDING'}</div>
+                    <div style={{ fontSize: '0.70rem', color: 'var(--df-text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      {p.receipt || 'REC-PENDING'}{p.brokerName ? ` • Seller: ${p.brokerName}` : ''}
+                    </div>
                   </td>
                   <td style={{ padding: '12px 14px' }}>
                     <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--df-text)' }}>{getProjectName(p.projectId)}</div>
-                    <span style={{ fontSize: '0.66rem', fontWeight: 800, padding: '1px 6px', borderRadius: '4px', background: 'var(--df-accent-soft)', color: 'var(--df-accent)' }}>
-                      Plot {p.plotId || p.plotNo || 'P-01'}
-                    </span>
+                    {(() => {
+                      const plotRef = p.plotId || p.plotNo || 'P-01';
+                      const mapHref = `/projects/${p.projectId || 'proj_001'}/layout?plot=${encodeURIComponent(plotRef)}`;
+                      const badgeStyle = {
+                        display: 'inline-block', fontSize: '0.66rem', fontWeight: 800,
+                        padding: '1px 6px', borderRadius: '4px',
+                        background: 'var(--df-accent-soft)', color: 'var(--df-accent)',
+                        textDecoration: 'none', marginTop: '2px'
+                      };
+                      return inRouter ? (
+                        <Link to={mapHref} style={badgeStyle} title="Open plot in project Layout Map">
+                          Plot {plotRef}
+                        </Link>
+                      ) : (
+                        <a href={mapHref} style={badgeStyle} title="Open plot in project Layout Map">
+                          Plot {plotRef}
+                        </a>
+                      );
+                    })()}
                   </td>
                   <td style={{ padding: '12px 14px', fontSize: '0.76rem', color: 'var(--df-text-soft)', fontWeight: 600 }}>
                     {p.type}
@@ -352,7 +454,7 @@ export default function Payments() {
                   onChange={e => setForm({ ...form, projectId: e.target.value })}
                   style={{ width: '100%', height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.76rem' }}
                 >
-                  {projectsData.map(p => <option key={p.id} value={p.id}>{p.name} ({p.location})</option>)}
+                  {projects.map(p => <option key={p.id} value={p.id}>{p.name}{p.location ? ` (${p.location})` : ''}</option>)}
                 </select>
               </div>
 
@@ -365,12 +467,18 @@ export default function Payments() {
                     value={form.customerId}
                     onChange={e => {
                       const cid = e.target.value;
-                      const c = customersData.find(x => x.id === cid);
-                      setForm({ ...form, customerId: cid, customerName: c?.name || '' });
+                      const c = customers.find(x => x.id === cid);
+                      setForm({
+                        ...form,
+                        customerId: cid,
+                        customerName: c?.name || '',
+                        projectId: c?.projectId || form.projectId,
+                        plotId: c?.assignedPlots?.[0] || form.plotId,
+                      });
                     }}
                     style={{ width: '100%', height: '34px', padding: '0 8px', background: 'var(--df-bg)', border: '1px solid var(--df-border)', borderRadius: '5px', color: 'var(--df-text)', fontSize: '0.76rem' }}
                   >
-                    {customersData.map(c => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
+                    {customers.map(c => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` (${c.phone})` : ''}</option>)}
                   </select>
                 </div>
 
@@ -514,7 +622,7 @@ export default function Payments() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '10px', borderBottom: '1px dashed var(--df-border)' }}>
                 <div>
                   <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--df-accent)' }}>
-                    Kshetra LandOS
+                    Kshetra
                   </div>
                   <div style={{ fontSize: '0.68rem', color: 'var(--df-text-muted)' }}>
                     Real Estate Operating System & Plotting Registry

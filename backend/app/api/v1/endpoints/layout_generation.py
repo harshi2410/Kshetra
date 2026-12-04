@@ -13,8 +13,9 @@ POST /api/v1/projects/{project_id}/variants/{vid}/select — Select active maste
 
 import json
 import logging
+import uuid
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, HTTPException, Depends, Response
+from fastapi import APIRouter, HTTPException, Depends, Response, File, Form, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,7 @@ from app.engine.layout_exporter import LayoutExporter
 from app.engine.planning_norms_engine import planning_norms_engine_instance, DynamicPlanningNormsEvaluation
 from app.engine.boundary_detection_engine import boundary_detection_engine_instance
 from app.engine.satellite_boundary_detector import satellite_boundary_detector_instance
+from app.services.storage_service import storage_service_instance
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -169,20 +171,25 @@ def detect_boundary(
     if not project:
         raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
 
-    layout_source = db.query(LayoutSource).filter(LayoutSource.project_id == project_id).order_by(LayoutSource.uploaded_at.desc()).first()
+    layout_sources = db.query(LayoutSource).filter(LayoutSource.project_id == project_id).order_by(LayoutSource.uploaded_at.desc()).all()
+    layout_source = next(
+        (ls for ls in layout_sources if ls.file_path and boundary_detection_engine_instance.resolve_file_path(ls.file_path) is not None),
+        None
+    )
 
     epsilon_ratio = req.epsilonRatio if req and req.epsilonRatio is not None else 0.012
     min_area_ratio = req.minAreaRatio if req and req.minAreaRatio is not None else 0.04
     detection_mode = req.detectionMode if req and req.detectionMode else "AUTO"
 
     detection_res = None
-    is_satellite = (
-        detection_mode == "SATELLITE_AERIAL"
-        or (req and (req.centerLat is not None or (req.satelliteCoords and len(req.satelliteCoords) >= 3)))
-        or (project.satellite_coords_json and not layout_source)
+    has_explicit_sat_coords = bool(req and (req.centerLat is not None or (req.satelliteCoords and len(req.satelliteCoords) >= 3)))
+    is_satellite_map_mode = (
+        has_explicit_sat_coords
+        or (detection_mode == "SATELLITE_AERIAL" and not layout_source)
+        or (project.satellite_coords_json and not layout_source and detection_mode in ["AUTO", "SATELLITE_AERIAL"])
     )
 
-    if is_satellite:
+    if is_satellite_map_mode:
         c_lat = (req.centerLat if req and req.centerLat is not None else None) or (getattr(project, "latitude", None)) or 18.5204
         c_lng = (req.centerLng if req and req.centerLng is not None else None) or (getattr(project, "longitude", None)) or 73.8567
         coords_input = req.satelliteCoords if (req and req.satelliteCoords and len(req.satelliteCoords) >= 3) else None
@@ -285,6 +292,83 @@ def detect_boundary(
         "confidence": detection_res.get("confidence", 0.85),
         "statusMessage": detection_res.get("statusMessage", "Boundary extracted"),
         "isLocked": bool(project.land_polygon_json),
+    }
+
+
+@router.post("/projects/{project_id}/detect-boundary-upload")
+def detect_boundary_from_upload(
+    project_id: str,
+    file: UploadFile = File(..., description="Blueprint, CAD drawing, or satellite image file"),
+    detectionMode: str = Form("AUTO"),
+    epsilonRatio: float = Form(0.012),
+    minAreaRatio: float = Form(0.04),
+    db: Session = Depends(get_db)
+):
+    """
+    Uploads an image/blueprint directly for a project, persists it as the active LayoutSource,
+    and immediately runs boundary perception on the uploaded file.
+    """
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
+
+    original_filename, relative_path, file_size, mime_type = storage_service_instance.save_layout_file(project_id, file)
+    ext = original_filename.split(".")[-1].lower() if "." in original_filename else "png"
+
+    layout_record = LayoutSource(
+        id=str(uuid.uuid4()),
+        project_id=project_id,
+        file_name=original_filename,
+        file_path=relative_path,
+        file_type=ext,
+        file_size_bytes=file_size,
+        mime_type=mime_type,
+        scale_ratio="Not specified",
+        upload_status="UPLOADED",
+    )
+    db.add(layout_record)
+    db.commit()
+    db.refresh(layout_record)
+
+    detection_res = boundary_detection_engine_instance.detect_from_file(
+        relative_path,
+        epsilon_ratio=epsilonRatio,
+        min_area_ratio=minAreaRatio,
+        detection_mode=detectionMode,
+    )
+
+    verts = detection_res.get("polygon", [])
+    if not verts or len(verts) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail=detection_res.get("statusMessage") or "Could not extract a closed boundary polygon from the uploaded image.",
+        )
+
+    poly_obj, clean_v, _ = boundary_detection_engine_instance.simplify_and_validate_polygon(
+        verts,
+        epsilon_ratio=epsilonRatio,
+    )
+    area_sqft = float(poly_obj.area) if poly_obj else (detection_res.get("area", 0.0) or 0.0)
+    peri_ft = float(poly_obj.length) if poly_obj else (detection_res.get("perimeter", 0.0) or 0.0)
+    shape_meta = boundary_detection_engine_instance.classify_shape_characteristics(poly_obj) if poly_obj else {}
+    final_polygon = clean_v or verts
+
+    return {
+        "projectId": project_id,
+        "layoutSourceId": layout_record.id,
+        "fileName": original_filename,
+        "status": "DETECTED",
+        "polygon": final_polygon,
+        "polygonVertices": final_polygon,
+        "detectedBoundary": final_polygon,
+        "inputCategory": detection_res.get("inputCategory", "CAD_TECHNICAL"),
+        "shapeType": shape_meta.get("shapeType", detection_res.get("shapeType", "IRREGULAR")),
+        "areaSqft": round(area_sqft, 1),
+        "areaSqm": round(area_sqft * 0.092903, 1),
+        "perimeterFt": round(peri_ft, 1),
+        "confidence": detection_res.get("confidence", 0.90),
+        "statusMessage": detection_res.get("statusMessage", "Boundary extracted from uploaded image."),
+        "isLocked": False,
     }
 
 

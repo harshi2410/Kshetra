@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
   X, ZoomIn, ZoomOut, Maximize2, Layers, Info, CheckCircle2,
   Edit2, Download, FileText, Sparkles, Check, ChevronDown,
@@ -15,7 +16,7 @@ import LayoutAlternativesModal from '../components/LayoutAlternativesModal';
 import BoundaryConfirmationModal from '../../../../components/boundary_editor/BoundaryConfirmationModal';
 import PlotDrawer from '../components/PlotDrawer';
 import SatelliteBoundaryCanvas from '../components/SatelliteBoundaryCanvas';
-import { geoPolygonToCadPolygon } from '../../../../utils/geoProjection';
+import { geoPolygonToCadPolygon, cadPolygonToGeoPolygonAroundCenter, resolveProjectLocation } from '../../../../utils/geoProjection';
 
 const STATUS_STYLE = {
   AVAILABLE: { bg: 'rgba(34, 197, 94, 0.15)', color: '#22c55e', border: 'rgba(34, 197, 94, 0.3)' },
@@ -152,6 +153,11 @@ export default function LayoutMap({ project, onOpenPlot }) {
   const [selectedPlot, setSelectedPlot] = useState(null);
   const [isPlotDrawerOpen, setIsPlotDrawerOpen] = useState(false);
   const [customersList, setCustomersList] = useState(() => plotService.getAllCustomers());
+  const projectCustomersList = useMemo(
+    () => customersList.filter(c => c.projectId === project.id || plots.some(pl => pl.customerId === c.id)),
+    [customersList, plots, project.id]
+  );
+  const [brokersList] = useState(() => plotService.getAllBrokers());
   const [plotEditForm, setPlotEditForm] = useState({
     status: 'Available',
     customerId: '',
@@ -160,6 +166,8 @@ export default function LayoutMap({ project, onOpenPlot }) {
     customerEmail: '',
     customerAddress: '',
     customerCity: '',
+    brokerId: '',
+    brokerName: '',
     agreementStatus: '',
     paymentStatus: '',
     bookingDate: '',
@@ -174,11 +182,23 @@ export default function LayoutMap({ project, onOpenPlot }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   useEffect(() => {
+    const syncCustomers = () => setCustomersList(plotService.getAllCustomers());
+    window.addEventListener('landos:customers-updated', syncCustomers);
+    window.addEventListener('storage', syncCustomers);
+    return () => {
+      window.removeEventListener('landos:customers-updated', syncCustomers);
+      window.removeEventListener('storage', syncCustomers);
+    };
+  }, []);
+
+  useEffect(() => {
     if (selectedPlot) {
       const isSold = (selectedPlot.status || '').toUpperCase() === 'SOLD' || (selectedPlot.status || '').toUpperCase() === 'BOOKED';
       const isReserved = (selectedPlot.status || '').toUpperCase() === 'RESERVED';
-      
-      const defaultCust = (isSold || isReserved) && customersList.length > 0 ? customersList[0] : null;
+
+      const defaultCust = (isSold || isReserved) && selectedPlot.customerId
+        ? projectCustomersList.find(c => c.id === selectedPlot.customerId) || null
+        : null;
 
       setPlotEditForm({
         status: isSold ? 'Sold' : (isReserved ? 'Reserved' : 'Available'),
@@ -188,6 +208,8 @@ export default function LayoutMap({ project, onOpenPlot }) {
         customerEmail: selectedPlot.customerEmail || defaultCust?.email || '',
         customerAddress: selectedPlot.customerAddress || defaultCust?.address || '12, MG Road, Pune',
         customerCity: selectedPlot.customerCity || defaultCust?.city || 'Pune',
+        brokerId: selectedPlot.brokerId || '',
+        brokerName: selectedPlot.brokerName || (selectedPlot.brokerId ? plotService.getBrokerName(selectedPlot.brokerId) : '') || '',
         agreementStatus: selectedPlot.agreementStatus || (isSold ? 'Registered Sale Deed' : 'Token Recd & Verified'),
         paymentStatus: selectedPlot.paymentStatus || (isSold ? '100% Completed' : 'Token Advance Paid'),
         bookingDate: selectedPlot.bookingDate || '2024-03-15',
@@ -196,7 +218,7 @@ export default function LayoutMap({ project, onOpenPlot }) {
       });
       setSaveFeedback('');
     }
-  }, [selectedPlot, customersList]);
+  }, [selectedPlot, projectCustomersList]);
 
   // Maharashtra UDCPR Layout Alternatives Modal & Generator State
   const [isAlternativesModalOpen, setIsAlternativesModalOpen] = useState(false);
@@ -347,6 +369,56 @@ export default function LayoutMap({ project, onOpenPlot }) {
       setSvgContent(prev => applyTwoColorPlotStyles(prev, activePlots));
       setCustomersList(plotService.getAllCustomers());
 
+      // Deep-link support: if URL has ?plot=P-05, auto-select that plot inside the layout
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const targetPlotQuery = (searchParams.get('plot') || '').trim().toUpperCase();
+        if (targetPlotQuery) {
+          const cleanQuery = targetPlotQuery.replace(/^P-0*/i, '');
+          const matchedModelPlot = modelRes?.plots?.find(p => {
+            const pNo = (p.plotNumber || p.plotNo || '').toString().toUpperCase();
+            return pNo === targetPlotQuery || pNo.replace(/^P-0*/i, '') === cleanQuery || String(p.id || p.plotId || '').toUpperCase() === targetPlotQuery;
+          });
+          const matchedDbPlot = activePlots.find(p => {
+            const pNo = (p.plotNo || p.plotNumber || '').toString().toUpperCase();
+            return pNo === targetPlotQuery || pNo.replace(/^P-0*/i, '') === cleanQuery || String(p.id || '').toUpperCase() === targetPlotQuery;
+          });
+          if (matchedModelPlot || matchedDbPlot) {
+            const m = matchedModelPlot || {};
+            const d = matchedDbPlot || {};
+            const resolvedNo = m.plotNumber || d.plotNo || d.plotNumber || targetPlotQuery;
+            const resolvedId = d.id || m.id || m.plotId || resolvedNo;
+            setSelectedPlot({
+              id: resolvedId,
+              plotId: resolvedId,
+              plotNo: resolvedNo,
+              plotNumber: resolvedNo,
+              area: m.areaSqft || d.area || d.areaSqft || 1200,
+              areaSqft: m.areaSqft || d.areaSqft || d.area || 1200,
+              areaSqm: d.areaSqm || Math.round((m.areaSqft || 1200) * 0.0929),
+              status: d.status || (m.status === 'BOOKED' || m.status === 'SOLD' ? 'Sold' : 'Available'),
+              roadName: m.roadName || d.roadName || 'Main Avenue (9.0M ROW)',
+              dimensions: m.dimensions || d.dimensions || '30 × 40 FT',
+              price: d.price || m.estimatedPrice || 2500000,
+              facing: m.facing || d.facing || 'NORTH',
+              isCorner: Boolean(m.isCorner || d.isCorner),
+              customerId: d.customerId || null,
+              customerName: d.customerName || '',
+              customerPhone: d.customerPhone || '',
+              customerEmail: d.customerEmail || '',
+              customerAddress: d.customerAddress || 'Pune, Maharashtra',
+              customerCity: d.customerCity || 'Pune',
+              brokerId: d.brokerId || '',
+              brokerName: d.brokerName || '',
+              agreementStatus: d.agreementStatus || '',
+              paymentStatus: d.paymentStatus || '',
+              bookingDate: d.bookingDate || '2024-03-15',
+              notes: d.notes || '',
+            });
+          }
+        }
+      } catch (e) {}
+
       // Load confirmed or detected boundary polygon
       try {
         const bRes = await projectService.detectBoundary(project.id);
@@ -373,6 +445,28 @@ export default function LayoutMap({ project, onOpenPlot }) {
               setActiveViewMode(prev => (prev === 'VIEW_2_VECTOR' ? 'VIEW_SATELLITE' : prev));
             }
           } catch (e) {}
+        } else if (bPoly && Array.isArray(bPoly) && bPoly.length >= 3) {
+          // Project uploaded/detected CAD boundary onto Satellite View so shape matches 1:1
+          const stripClosing = (arr) =>
+            arr.length > 3 && arr[0][0] === arr[arr.length - 1][0] && arr[0][1] === arr[arr.length - 1][1]
+              ? arr.slice(0, -1)
+              : arr;
+          let savedCoords = null;
+          try {
+            const rawSaved = localStorage.getItem(`landos_satellite_coords_${project.id}`);
+            if (rawSaved) savedCoords = JSON.parse(rawSaved);
+          } catch (e) {}
+
+          if (!Array.isArray(savedCoords) || savedCoords.length < 3 || stripClosing(savedCoords).length !== stripClosing(bPoly).length) {
+            const loc = resolveProjectLocation(project);
+            const projectedSat = cadPolygonToGeoPolygonAroundCenter(bPoly, loc.lat, loc.lng, true);
+            if (projectedSat.length >= 3) {
+              setSatelliteCoords(projectedSat);
+              try {
+                localStorage.setItem(`landos_satellite_coords_${project.id}`, JSON.stringify(projectedSat));
+              } catch (e) {}
+            }
+          }
         }
       } catch (e) {
         console.warn('Could not load project boundary:', e);
@@ -408,7 +502,12 @@ export default function LayoutMap({ project, onOpenPlot }) {
 
   useEffect(() => {
     loadData();
+    const syncCustomers = () => setCustomersList(plotService.getAllCustomers());
+    window.addEventListener('landos:customers-updated', syncCustomers);
+    window.addEventListener('storage', syncCustomers);
     return () => {
+      window.removeEventListener('landos:customers-updated', syncCustomers);
+      window.removeEventListener('storage', syncCustomers);
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
     };
   }, [project.id]);
@@ -659,10 +758,30 @@ export default function LayoutMap({ project, onOpenPlot }) {
   };
 
   const handleQuickStatusChange = (newStatus) => {
-    let customerInfo = {};
-    if ((newStatus === 'Sold' || newStatus === 'Reserved') && (!plotEditForm.customerName || !selectedPlot?.customerName) && customersList.length > 0) {
-      const c = customersList[0];
+    const plotNo = selectedPlot?.plotNumber || selectedPlot?.plotNo;
+    let customerInfo = {
+      plotNo,
+      plotNumber: plotNo,
+      price: Number(plotEditForm.price) || selectedPlot?.price || 2500000,
+      brokerId: plotEditForm.brokerId || selectedPlot?.brokerId || null,
+      brokerName: plotEditForm.brokerName || selectedPlot?.brokerName || null,
+    };
+    if (plotEditForm.customerName || plotEditForm.customerId) {
       customerInfo = {
+        ...customerInfo,
+        customerId: plotEditForm.customerId || selectedPlot?.customerId || '',
+        customerName: plotEditForm.customerName || selectedPlot?.customerName || '',
+        customerPhone: plotEditForm.customerPhone || selectedPlot?.customerPhone || '',
+        customerEmail: plotEditForm.customerEmail || selectedPlot?.customerEmail || '',
+        customerAddress: plotEditForm.customerAddress || selectedPlot?.customerAddress || 'Pune',
+        customerCity: plotEditForm.customerCity || selectedPlot?.customerCity || 'Pune',
+        agreementStatus: newStatus === 'Sold' ? 'Registered Sale Deed' : 'Token Recd & Verified',
+        paymentStatus: newStatus === 'Sold' ? '100% Completed' : 'Token Advance Paid',
+      };
+    } else if ((newStatus === 'Sold' || newStatus === 'Reserved') && projectCustomersList.length > 0) {
+      const c = projectCustomersList[0];
+      customerInfo = {
+        ...customerInfo,
         customerId: c.id,
         customerName: c.name,
         customerPhone: c.phone,
@@ -735,7 +854,10 @@ export default function LayoutMap({ project, onOpenPlot }) {
     setSaveFeedback('');
     try {
       const resolvedId = plotIdToSave || selectedPlot.id || selectedPlot.plotId;
+      const plotNo = updatesToSave?.plotNo || selectedPlot?.plotNumber || selectedPlot?.plotNo;
       const payload = updatesToSave || {
+        plotNo,
+        plotNumber: plotNo,
         status: plotEditForm.status,
         price: Number(plotEditForm.price) || selectedPlot.price,
         customerId: plotEditForm.customerId,
@@ -744,6 +866,8 @@ export default function LayoutMap({ project, onOpenPlot }) {
         customerEmail: plotEditForm.customerEmail,
         customerAddress: plotEditForm.customerAddress,
         customerCity: plotEditForm.customerCity,
+        brokerId: plotEditForm.brokerId || null,
+        brokerName: plotEditForm.brokerName || null,
         agreementStatus: plotEditForm.agreementStatus,
         paymentStatus: plotEditForm.paymentStatus,
         bookingDate: plotEditForm.bookingDate,
@@ -1680,9 +1804,42 @@ export default function LayoutMap({ project, onOpenPlot }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                       <FileCheck style={{ width: '10px', height: '10px', color: 'var(--df-accent)' }} /> {plotEditForm.agreementStatus || 'Registered Sale Deed'}
                     </div>
+                    {plotEditForm.brokerName && (
+                      <div style={{ fontSize: '0.66rem', color: 'var(--df-text-muted)' }}>
+                        Seller: <strong>{plotEditForm.brokerName}</strong>
+                      </div>
+                    )}
+                    <div style={{ marginTop: '4px', display: 'flex', gap: '8px' }}>
+                      <Link to={`/projects/${project.id}/customers`} style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--df-accent)', textDecoration: 'none' }}>
+                        Customer Record →
+                      </Link>
+                      <Link to={`/projects/${project.id}/payments`} style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--df-success)', textDecoration: 'none' }}>
+                        Payment Ledger →
+                      </Link>
+                    </div>
                   </div>
                 </div>
               )}
+
+              {/* Seller / Broker Selector */}
+              <div style={{ marginBottom: '6px' }}>
+                <select
+                  style={{
+                    width: '100%', height: '30px', padding: '0 8px', fontSize: '0.72rem',
+                    background: 'var(--df-card-bg)', border: '1px solid var(--df-border)', borderRadius: '5px',
+                    color: 'var(--df-text)', outline: 'none'
+                  }}
+                  value={plotEditForm.brokerId}
+                  onChange={e => {
+                    const bid = e.target.value;
+                    const b = brokersList.find(item => item.id === bid);
+                    setPlotEditForm(f => ({ ...f, brokerId: bid, brokerName: b?.name || '' }));
+                  }}
+                >
+                  <option value="">— Select Seller / Broker (Optional) —</option>
+                  {brokersList.map(b => <option key={b.id} value={b.id}>{b.name} ({b.contactPerson || b.phone})</option>)}
+                </select>
+              </div>
 
               {/* Customer Selector Dropdown */}
               <div style={{ marginBottom: '6px' }}>
@@ -1695,8 +1852,8 @@ export default function LayoutMap({ project, onOpenPlot }) {
                   value={plotEditForm.customerId}
                   onChange={e => handleSelectCustomerForPlot(e.target.value)}
                 >
-                  <option value="">— Choose Registered Customer —</option>
-                  {customersList.map(c => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
+                  <option value="">— Choose Project Customer —</option>
+                  {projectCustomersList.map(c => <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>)}
                 </select>
               </div>
 
@@ -2161,6 +2318,20 @@ export default function LayoutMap({ project, onOpenPlot }) {
         imageUrl={project?.blueprintUrl || project?.layoutSource?.fileUrl || null}
         onBoundaryConfirmed={(confirmedData) => {
           setBoundaryGeometry(confirmedData);
+          if (confirmedData?.polygon && !confirmedData?.satelliteCoords) {
+            const loc = resolveProjectLocation(project);
+            const projectedSat = cadPolygonToGeoPolygonAroundCenter(confirmedData.polygon, loc.lat, loc.lng, true);
+            if (projectedSat.length >= 3) {
+              setSatelliteCoords(projectedSat);
+              setIsBoundaryLocked(true);
+              try {
+                localStorage.setItem(`landos_satellite_coords_${project.id}`, JSON.stringify(projectedSat));
+              } catch (e) {}
+            }
+          }
+          if (!confirmedData?.satelliteCoords) {
+            setActiveViewMode('VIEW_2_VECTOR');
+          }
           loadData();
         }}
       />

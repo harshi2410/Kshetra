@@ -1060,7 +1060,7 @@ export default function CreateProject() {
             }}>
               <AlertCircle style={{ width: '16px', height: '16px', color: 'var(--df-accent)', flexShrink: 0, marginTop: '2px' }} />
               <div style={{ fontSize: '0.72rem', color: 'var(--df-text)', lineHeight: 1.4 }}>
-                <strong>Automated Plotting System:</strong> Upon clicking create, LandOS runs the 12-stage AI pipeline to detect the hard land boundary, verifies civil offsets, and builds 2D vector plot layouts with live inventory tables.
+                <strong>Automated Plotting System:</strong> Upon clicking create, Kshetra runs the 12-stage AI pipeline to detect the hard land boundary, verifies civil offsets, and builds 2D vector plot layouts with live inventory tables.
               </div>
             </div>
           </div>

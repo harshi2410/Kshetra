@@ -1,16 +1,8 @@
 import initialProjects from '../data/projects.json';
+import { getAuthApiBaseCandidates } from '../auth/googleAuth';
 
-const BASE_PATHS = [
-  '/api/v1/projects',
-  'http://127.0.0.1:8000/api/v1/projects',
-  'http://localhost:8000/api/v1/projects'
-];
-
-const BASE_ROOT_PATHS = [
-  '/api/v1',
-  'http://127.0.0.1:8000/api/v1',
-  'http://localhost:8000/api/v1'
-];
+const BASE_ROOT_PATHS = getAuthApiBaseCandidates();
+const BASE_PATHS = BASE_ROOT_PATHS.map((base) => `${base}/projects`);
 
 let cachedWorkingRootPath = null;
 
@@ -876,6 +868,28 @@ export const projectService = {
       console.warn('detectBoundary error:', err.message);
     }
     return null;
+  },
+
+  /**
+   * Upload an image/blueprint/CAD file directly and detect its boundary polygon
+   * API Endpoint: POST /api/v1/projects/:projectId/detect-boundary-upload
+   */
+  async detectBoundaryFromUpload(projectId, file, params = {}) {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (params.detectionMode) formData.append('detectionMode', params.detectionMode);
+    if (params.epsilonRatio !== undefined) formData.append('epsilonRatio', String(params.epsilonRatio));
+    if (params.minAreaRatio !== undefined) formData.append('minAreaRatio', String(params.minAreaRatio));
+
+    const res = await apiFetch(`/${projectId}/detect-boundary-upload`, {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(data?.detail || data?.message || 'Failed to detect boundary from uploaded image.');
+    }
+    return data;
   },
 
   /**

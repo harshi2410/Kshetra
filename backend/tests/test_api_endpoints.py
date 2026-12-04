@@ -146,3 +146,101 @@ def test_api_boundary_detection_and_confirmation():
     gen_data = gen_resp.json()
     assert gen_data["validOptionsCount"] >= 1
 
+
+def test_api_upload_cad_blueprint_detects_real_l_shape(tmp_path):
+    """Verify uploading an L-shaped CAD blueprint extracts the real 6-vertex L-shape, not a default trapezoid."""
+    import cv2
+    import numpy as np
+
+    h, w = 720, 960
+    cad = np.full((h, w, 3), (48, 28, 16), dtype=np.uint8)
+    pts_cad = np.array([[140, 120], [780, 120], [780, 360], [560, 360], [560, 590], [140, 590]], np.int32)
+    cv2.polylines(cad, [pts_cad], isClosed=True, color=(245, 245, 245), thickness=4)
+    img_path = tmp_path / "cad_blueprint_parcel.png"
+    cv2.imwrite(str(img_path), cad)
+
+    create_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "CAD L-Shape Regression Test",
+            "developer": "LandOS",
+            "type": "Residential",
+            "landClassification": "N.A. Residential",
+            "state": "Maharashtra",
+            "district": "Pune",
+            "taluka": "Haveli",
+            "cityVillage": "Pune",
+            "pincode": "411001",
+            "surveyNumbers": ["45/1A"],
+            "grossArea": 2.0,
+            "areaUnit": "Acres",
+        },
+    )
+    assert create_resp.status_code == 201
+    proj_id = create_resp.json()["id"]
+
+    # 1. Upload via /layouts then call /detect-boundary
+    with open(img_path, "rb") as f:
+        up_resp = client.post(
+            f"/api/v1/projects/{proj_id}/layouts",
+            files={"file": ("cad_blueprint_parcel.png", f, "image/png")},
+            data={"scale_ratio": "1:500"},
+        )
+    assert up_resp.status_code == 201
+
+    det_resp = client.post(
+        f"/api/v1/projects/{proj_id}/detect-boundary",
+        json={"detectionMode": "AUTO"},
+    )
+    assert det_resp.status_code == 200
+    det_data = det_resp.json()
+    assert det_data["inputCategory"] == "CAD_TECHNICAL"
+    # L-shape has 6 distinct vertices (+ closing vertex = 7)
+    assert len(det_data["polygon"]) >= 7
+
+    # 2. Direct upload-and-detect endpoint
+    with open(img_path, "rb") as f:
+        direct_resp = client.post(
+            f"/api/v1/projects/{proj_id}/detect-boundary-upload",
+            files={"file": ("cad_blueprint_parcel.png", f, "image/png")},
+        )
+    assert direct_resp.status_code == 200
+    direct_data = direct_resp.json()
+    assert direct_data["inputCategory"] == "CAD_TECHNICAL"
+    assert len(direct_data["polygon"]) >= 7
+
+
+def test_auth_config_and_hosted_cors_and_health():
+    """Verify public auth config, health check, CORS for hosted links, and API 404 isolation."""
+    cfg_resp = client.get("/api/v1/auth/config")
+    assert cfg_resp.status_code == 200
+    cfg_data = cfg_resp.json()
+    assert "googleClientId" in cfg_data
+    assert isinstance(cfg_data["googleClientId"], str)
+    assert "YOUR_CLIENT_ID" not in cfg_data["googleClientId"]
+
+    health_resp = client.get("/health")
+    assert health_resp.status_code == 200
+    assert health_resp.json().get("status") == "online"
+
+    hosted_origin = "https://landos-preview.vercel.app"
+    preflight_resp = client.options(
+        "/api/v1/auth/google",
+        headers={
+            "Origin": hosted_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight_resp.status_code == 200
+    assert preflight_resp.headers.get("access-control-allow-origin") == hosted_origin
+
+    root_json_resp = client.get("/", headers={"Accept": "application/json"})
+    assert root_json_resp.status_code == 200
+    assert root_json_resp.json().get("status") == "online"
+
+    missing_api_resp = client.get("/api/v1/does-not-exist", headers={"Accept": "text/html"})
+    assert missing_api_resp.status_code == 404
+
+
+

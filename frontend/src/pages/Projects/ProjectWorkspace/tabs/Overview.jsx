@@ -59,7 +59,7 @@ export default function Overview({ project }) {
               Master Layout Processing Pending
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-              The master layout blueprint file ({project.layoutSource?.fileName || 'layout_master.pdf'}) has been uploaded and queued. Automated vector plot boundary extraction and GIS map alignment will be performed by the LandOS layout engine in a future step.
+              The master layout blueprint file ({project.layoutSource?.fileName || 'layout_master.pdf'}) has been uploaded and queued. Automated vector plot boundary extraction and GIS map alignment will be performed by the Kshetra layout engine in a future step.
             </div>
           </div>
         </div>

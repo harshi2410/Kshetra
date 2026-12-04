@@ -17,7 +17,10 @@ from shapely.geometry import (
     Point as ShapelyPoint, LineString
 )
 from shapely.ops import unary_union
-from .land_parser import ParsedLand, Point, BoundingBox
+from .land_parser import (
+    ParsedLand, Point, BoundingBox,
+    extract_polygons, extract_largest_polygon
+)
 from .road_network_generator import RoadNetwork, RoadSegment
 from .amenity_placer import AmenityZone
 from app.engine.buildable_area_engine import buildable_area_engine_instance, BuildableAreaResult
@@ -110,8 +113,8 @@ class PlotSubdivider:
         if not poly or poly.is_empty or not poly.is_valid:
             return poly
         try:
-            simp = poly.simplify(tolerance, preserve_topology=True)
-            if simp.is_valid and not simp.is_empty and simp.area > 20.0:
+            simp = extract_largest_polygon(poly.simplify(tolerance, preserve_topology=True))
+            if simp and simp.is_valid and not simp.is_empty and simp.area > 20.0:
                 coords = [(round(pt[0], 1), round(pt[1], 1)) for pt in simp.exterior.coords]
                 if len(coords) >= 4:
                     snap_poly = ShapelyPolygon(coords)
@@ -176,7 +179,7 @@ class PlotSubdivider:
             usable_fallback = land_poly.difference(obstacles) if not obstacles.is_empty else land_poly
             if usable_fallback.is_empty:
                 return []
-            blocks_geoms = [usable_fallback] if isinstance(usable_fallback, ShapelyPolygon) else list(usable_fallback.geoms)
+            blocks_geoms = extract_polygons(usable_fallback)
         else:
             blocks_geoms = [b.polygon for b in blocks]
 
@@ -230,8 +233,8 @@ class PlotSubdivider:
                 if row_geom.is_empty or row_geom.area < (min_plot_sqft * 0.50):
                     continue
 
-                # Handle MultiPolygon row strips
-                sub_strips = [row_geom] if isinstance(row_geom, ShapelyPolygon) else list(row_geom.geoms)
+                # Handle MultiPolygon / GeometryCollection row strips
+                sub_strips = extract_polygons(row_geom)
 
                 for strip in sub_strips:
                     if strip.is_empty or strip.area < (min_plot_sqft * 0.50):
@@ -259,13 +262,14 @@ class PlotSubdivider:
                         if raw_plot.is_empty:
                             continue
 
-                        if isinstance(raw_plot, MultiPolygon):
-                            raw_plot = max(raw_plot.geoms, key=lambda p: p.area)
+                        raw_plot = extract_largest_polygon(raw_plot)
+                        if raw_plot is None or raw_plot.is_empty:
+                            continue
 
                         if not raw_plot.is_valid:
-                            raw_plot = raw_plot.buffer(0)
+                            raw_plot = extract_largest_polygon(raw_plot.buffer(0))
 
-                        if not raw_plot.is_empty and raw_plot.area > 20.0:
+                        if raw_plot and not raw_plot.is_empty and raw_plot.area > 20.0:
                             raw_plot = cls._simplify_plot_polygon(raw_plot, tolerance=0.4)
                             row_raw_plots.append(raw_plot)
 
@@ -313,8 +317,8 @@ class PlotSubdivider:
                             final_geom = final_geom.buffer(0)
 
                         # Strict containment inside master land polygon
-                        final_geom = final_geom.intersection(land_poly)
-                        if final_geom.is_empty or final_geom.area < (min_plot_sqft * 0.50):
+                        final_geom = extract_largest_polygon(final_geom.intersection(land_poly))
+                        if final_geom is None or final_geom.is_empty or final_geom.area < (min_plot_sqft * 0.50):
                             continue
 
                         # Exact topological subtraction of roads and amenities (guarantees zero overlap)
@@ -323,10 +327,9 @@ class PlotSubdivider:
                         if not amenities_geom.is_empty:
                             final_geom = final_geom.difference(amenities_geom)
 
-                        if isinstance(final_geom, MultiPolygon):
-                            final_geom = max(final_geom.geoms, key=lambda g: g.area)
+                        final_geom = extract_largest_polygon(final_geom)
 
-                        if final_geom.is_empty or final_geom.area < (min_plot_sqft * 0.50):
+                        if final_geom is None or final_geom.is_empty or final_geom.area < (min_plot_sqft * 0.50):
                             continue
 
                         pb_minx, pb_miny, pb_maxx, pb_maxy = final_geom.bounds

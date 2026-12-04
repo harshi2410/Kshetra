@@ -1,11 +1,13 @@
 import initialPlots from '../data/plots.json';
 import initialCustomers from '../data/customers.json';
 import initialBrokers from '../data/brokers.json';
+import initialPayments from '../data/payments.json';
 import projectService from './projectService';
 
 const PLOTS_KEY = 'landos_plots_data';
 const CUSTOMERS_KEY = 'landos_customers_data';
 const BROKERS_KEY = 'landos_brokers_data';
+const PAYMENTS_KEY = 'landos_payments_vault';
 
 export function normalizePlot(raw, projectId = '') {
   let geoProps = {};
@@ -131,6 +133,9 @@ function savePlots(plots) {
   try {
     localStorage.setItem(PLOTS_KEY, JSON.stringify(plots));
   } catch (e) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('landos:plots-updated', { detail: plots }));
+  }
 }
 
 function loadCustomers() {
@@ -145,6 +150,26 @@ function saveCustomers(customers) {
   try {
     localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers));
   } catch (e) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('landos:customers-updated', { detail: customers }));
+  }
+}
+
+function loadPayments() {
+  try {
+    const saved = localStorage.getItem(PAYMENTS_KEY);
+    if (saved) return JSON.parse(saved);
+  } catch (e) {}
+  return initialPayments;
+}
+
+function savePayments(payments) {
+  try {
+    localStorage.setItem(PAYMENTS_KEY, JSON.stringify(payments));
+  } catch (e) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('landos:payments-updated', { detail: payments }));
+  }
 }
 
 function loadBrokers() {
@@ -162,15 +187,37 @@ function saveBrokers(brokers) {
 }
 
 export const plotService = {
-  /** GET all plots for a project */
+  /** GET all plots for a project (merging local CRM/sale overrides cleanly) */
   async getPlotsByProject(projectId) {
     if (!projectId) return [];
+
+    const localForProject = loadPlots().filter(p => !p.projectId || p.projectId === projectId);
+    const mergeWithLocal = (rawList) => {
+      const matchedLocalIds = new Set();
+      const merged = rawList.map(raw => {
+        const rawNo = (raw.plotNumber || raw.plotNo || '').toString().trim().toUpperCase();
+        const rawId = (raw.id || raw.plotId || '').toString().trim().toUpperCase();
+        const override = localForProject.find(lp => {
+          const lId = (lp.id || lp.plotId || '').toString().trim().toUpperCase();
+          const lNo = (lp.plotNo || lp.plotNumber || '').toString().trim().toUpperCase();
+          return (rawId && lId && rawId === lId) || (rawNo && lNo && rawNo === lNo);
+        });
+        if (override?.id) matchedLocalIds.add(override.id);
+        return normalizePlot(override ? { ...raw, ...override } : raw, projectId);
+      });
+      const unmatchedLocal = localForProject.filter(lp => {
+        if (lp.id && matchedLocalIds.has(lp.id)) return false;
+        const lNo = (lp.plotNo || lp.plotNumber || '').toString().trim().toUpperCase();
+        return !merged.some(m => (m.plotNo || m.plotNumber || '').toString().trim().toUpperCase() === lNo);
+      });
+      return [...merged, ...unmatchedLocal.map(lp => normalizePlot(lp, projectId))];
+    };
 
     try {
       // 1. Try Backend DB project_plots
       const backendPlots = await projectService.getProjectPlots(projectId);
       if (backendPlots && Array.isArray(backendPlots) && backendPlots.length > 0) {
-        return backendPlots.map(p => normalizePlot(p, projectId));
+        return mergeWithLocal(backendPlots);
       }
 
       // 2. Check layout variants model if project_plots not yet populated
@@ -179,7 +226,7 @@ export const plotService = {
         const activeVar = variants.find(v => v.isSelected) || variants[0];
         const model = await projectService.getVariantModel(projectId, activeVar.id);
         if (model && model.plots && model.plots.length > 0) {
-          return model.plots.map(p => normalizePlot({ ...p, projectId }));
+          return mergeWithLocal(model.plots.map(p => ({ ...p, projectId })));
         }
       }
     } catch (err) {
@@ -200,53 +247,272 @@ export const plotService = {
 
   /** UPDATE a plot (status, price, customerId, brokerId, notes, customerName, customerPhone, customerEmail) */
   async updatePlot(plotId, updates, projectId = null) {
-    // If customer details were provided, ensure customer is also saved in local customers list
+    const plots = loadPlots();
+    const matchesProject = (p) => !projectId || !p.projectId || p.projectId === projectId;
+    const existingIdx = plots.findIndex(p =>
+      matchesProject(p) &&
+      (p.id === plotId ||
+        p.plotNo === plotId ||
+        p.plotNumber === plotId ||
+        (updates.plotNo && (p.plotNo === updates.plotNo || p.plotNumber === updates.plotNo)))
+    );
+    const existingPlot = existingIdx !== -1 ? plots[existingIdx] : null;
+    const plotRef = updates.plotNo || updates.plotNumber || existingPlot?.plotNo || existingPlot?.plotNumber || plotId;
+    const resolvedProjectId = projectId || existingPlot?.projectId || 'proj_001';
+
+    // Resolve customer: by name or by ID
     if (updates.customerName && updates.customerName.trim()) {
-      let cust = this.getAllCustomers().find(c => c.name.toLowerCase() === updates.customerName.trim().toLowerCase());
+      let cust = this.getAllCustomers().find(c =>
+        (updates.customerId && c.id === updates.customerId) ||
+        c.name.toLowerCase() === updates.customerName.trim().toLowerCase()
+      );
       if (!cust) {
         cust = this.addCustomer({
           name: updates.customerName.trim(),
           phone: updates.customerPhone || '',
           email: updates.customerEmail || '',
+          city: updates.customerCity || 'Pune',
+          address: updates.customerAddress || '',
+          projectId: resolvedProjectId,
+          plotNo: plotRef,
         });
       }
       updates.customerId = cust.id;
+      updates.customerName = cust.name;
+    } else if (updates.customerId) {
+      const cust = this.getAllCustomers().find(c => c.id === updates.customerId);
+      if (cust) {
+        updates.customerName = cust.name;
+      }
     }
+
+    if (updates.brokerId && !updates.brokerName) {
+      const brok = this.getAllBrokers().find(b => b.id === updates.brokerId);
+      if (brok) updates.brokerName = brok.name;
+    }
+
+    const nextStatusPre = (updates.status || existingPlot?.status || '').toString().trim().toUpperCase();
+    const cleanedUpdates =
+      nextStatusPre === 'AVAILABLE'
+        ? {
+            ...updates,
+            customerId: null,
+            customerName: null,
+            customerPhone: null,
+            customerEmail: null,
+            customerAddress: null,
+            brokerId: null,
+            brokerName: null,
+            agreementStatus: null,
+            paymentStatus: null,
+            bookingDate: null,
+          }
+        : updates;
 
     if (projectId) {
       try {
         await projectService.updatePlotStatus(projectId, plotId, {
-          status: updates.status ? updates.status.toUpperCase() : undefined,
-          basePrice: updates.price !== undefined ? Number(updates.price) : undefined,
-          customerId: updates.customerId || null,
-          customerName: updates.customerName || null,
-          customerPhone: updates.customerPhone || null,
-          customerEmail: updates.customerEmail || null,
-          notes: updates.notes,
+          status: cleanedUpdates.status ? cleanedUpdates.status.toUpperCase() : undefined,
+          basePrice: cleanedUpdates.price !== undefined ? Number(cleanedUpdates.price) : undefined,
+          customerId: cleanedUpdates.customerId || null,
+          customerName: cleanedUpdates.customerName || null,
+          customerPhone: cleanedUpdates.customerPhone || null,
+          customerEmail: cleanedUpdates.customerEmail || null,
+          notes: cleanedUpdates.notes,
         });
       } catch (err) {
         console.warn('Backend plot status update warning:', err);
       }
     }
 
-    const plots = loadPlots();
-    const idx = plots.findIndex(p => p.id === plotId || p.plotNo === plotId || p.plotNumber === plotId);
-    if (idx !== -1) {
-      plots[idx] = { ...plots[idx], ...updates };
+    let savedEntry;
+    if (existingIdx !== -1) {
+      plots[existingIdx] = { ...plots[existingIdx], ...cleanedUpdates };
       savePlots(plots);
-      return normalizePlot(plots[idx], projectId);
+      savedEntry = plots[existingIdx];
     } else {
-      const newEntry = {
+      savedEntry = {
         id: plotId,
-        plotNo: updates.plotNo || updates.plotNumber || plotId,
-        plotNumber: updates.plotNumber || updates.plotNo || plotId,
-        projectId,
-        ...updates
+        plotNo: plotRef,
+        plotNumber: plotRef,
+        projectId: resolvedProjectId,
+        ...cleanedUpdates
       };
-      plots.push(newEntry);
+      plots.push(savedEntry);
       savePlots(plots);
-      return normalizePlot(newEntry, projectId);
     }
+
+    // Automatically record/sync payment entry when a plot is Sold or Reserved
+    const nextStatusUpper = (savedEntry.status || '').toString().trim().toUpperCase();
+    if (nextStatusUpper === 'SOLD' || nextStatusUpper === 'BOOKED' || nextStatusUpper === 'RESERVED') {
+      const finalCustomerId = savedEntry.customerId;
+      const finalCustomerName = savedEntry.customerName || (finalCustomerId ? this.getCustomerName(finalCustomerId) : '');
+      const salePrice = Number(savedEntry.price ?? existingPlot?.price ?? 2500000);
+      const isReserved = nextStatusUpper === 'RESERVED';
+      const payStatus = isReserved ? 'Pending' : 'Completed';
+      const payType = isReserved ? 'Booking Token Advance' : 'Full Payment (100%)';
+
+      if (salePrice > 0 && (finalCustomerId || finalCustomerName)) {
+        const payments = loadPayments();
+        const matchPayIdx = payments.findIndex(p =>
+          p.autoFromPlotSale &&
+          p.projectId === resolvedProjectId &&
+          (p.plotNo || p.plotId || '').toUpperCase() === String(plotRef).toUpperCase()
+        );
+
+        if (matchPayIdx !== -1) {
+          const prevPay = payments[matchPayIdx];
+          const prevCustomerId = prevPay.customerId;
+          const prevCompletedAmt = prevPay.status === 'Completed' ? Number(prevPay.amount || 0) : 0;
+          const nextCompletedAmt = payStatus === 'Completed' ? salePrice : 0;
+          const sameCustomer = !finalCustomerId || prevCustomerId === finalCustomerId;
+          const deltaInvested = sameCustomer ? (nextCompletedAmt - prevCompletedAmt) : 0;
+
+          const updatedPay = {
+            ...prevPay,
+            customerId: finalCustomerId || prevPay.customerId,
+            customerName: finalCustomerName || prevPay.customerName,
+            plotId: plotRef,
+            plotNo: plotRef,
+            amount: salePrice,
+            type: payType,
+            status: payStatus,
+            brokerId: savedEntry.brokerId || prevPay.brokerId || null,
+            brokerName: savedEntry.brokerName || prevPay.brokerName || null,
+            paidDate: payStatus === 'Completed' ? (prevPay.paidDate || new Date().toISOString().split('T')[0]) : null,
+            notes: savedEntry.notes || prevPay.notes,
+          };
+          payments[matchPayIdx] = updatedPay;
+          savePayments(payments);
+
+          if (!sameCustomer) {
+            const custs = loadCustomers();
+            saveCustomers(
+              custs.map(c => {
+                if (c.id === prevCustomerId) {
+                  return {
+                    ...c,
+                    assignedPlots: Array.isArray(c.assignedPlots)
+                      ? c.assignedPlots.filter(p => p.toUpperCase() !== String(plotRef).toUpperCase())
+                      : [],
+                    totalInvested: Math.max(0, Number(c.totalInvested || 0) - prevCompletedAmt),
+                  };
+                }
+                if (c.id === finalCustomerId) {
+                  return {
+                    ...c,
+                    totalInvested: Number(c.totalInvested || 0) + nextCompletedAmt,
+                  };
+                }
+                return c;
+              })
+            );
+          } else if (deltaInvested !== 0 && finalCustomerId) {
+            const custs = loadCustomers();
+            saveCustomers(
+              custs.map(c =>
+                c.id === finalCustomerId
+                  ? { ...c, totalInvested: Math.max(0, Number(c.totalInvested || 0) + deltaInvested) }
+                  : c
+              )
+            );
+          }
+        } else {
+          this.addPayment({
+            customerId: finalCustomerId,
+            customerName: finalCustomerName,
+            projectId: resolvedProjectId,
+            plotId: plotRef,
+            plotNo: plotRef,
+            amount: salePrice,
+            type: payType,
+            method: 'RTGS / NEFT',
+            status: payStatus,
+            brokerId: savedEntry.brokerId || null,
+            brokerName: savedEntry.brokerName || null,
+            sourcePlotId: plotId,
+            autoFromPlotSale: true,
+            notes: savedEntry.notes || `Plot ${plotRef} ${isReserved ? 'reservation' : 'sale'}${savedEntry.brokerName ? ` via ${savedEntry.brokerName}` : ''}`,
+          });
+        }
+      }
+
+      // Sync customer record (assignedPlots, projectId, agreement/payment status, broker)
+      if (finalCustomerId || finalCustomerName) {
+        const custs = loadCustomers();
+        const targetCust = custs.find(c =>
+          (finalCustomerId && c.id === finalCustomerId) ||
+          (finalCustomerName && c.name.toLowerCase() === finalCustomerName.toLowerCase())
+        );
+        if (targetCust) {
+          const existingAssigned = Array.isArray(targetCust.assignedPlots) ? targetCust.assignedPlots : [];
+          const hasPlot = existingAssigned.some(p => p.toUpperCase() === String(plotRef).toUpperCase());
+          const nextAssigned = hasPlot ? existingAssigned : [...existingAssigned, plotRef];
+          const nextPlotProjects = { ...(targetCust.plotProjects || {}), [plotRef]: resolvedProjectId };
+          const updatedCusts = custs.map(c =>
+            c.id === targetCust.id
+              ? {
+                  ...c,
+                  projectId: c.projectId || resolvedProjectId,
+                  assignedPlots: nextAssigned,
+                  plotProjects: nextPlotProjects,
+                  brokerId: savedEntry.brokerId || c.brokerId || null,
+                  brokerName: savedEntry.brokerName || c.brokerName || null,
+                  agreementStatus: savedEntry.agreementStatus || (isReserved ? 'Token Recd & Verified' : 'Registered Sale Deed'),
+                  paymentStatus: savedEntry.paymentStatus || (isReserved ? 'Token Advance Paid' : '100% Completed'),
+                  bookingDate: savedEntry.bookingDate || c.bookingDate || new Date().toISOString().split('T')[0],
+                }
+              : c
+          );
+          saveCustomers(updatedCusts);
+        }
+      }
+    } else if (nextStatusUpper === 'AVAILABLE') {
+      const payments = loadPayments();
+      const targetRef = String(plotRef).toUpperCase();
+      let reversedAmount = 0;
+      let reversedCustId = existingPlot?.customerId || updates.customerId || null;
+      const keptPayments = payments.filter(p => {
+        const matchesAutoSale =
+          p.autoFromPlotSale &&
+          p.projectId === resolvedProjectId &&
+          (p.plotNo || p.plotId || '').toUpperCase() === targetRef;
+        if (matchesAutoSale) {
+          if (!reversedCustId && p.customerId) reversedCustId = p.customerId;
+          if (p.status === 'Completed') reversedAmount += Number(p.amount || 0);
+          return false;
+        }
+        return true;
+      });
+      if (keptPayments.length !== payments.length) {
+        savePayments(keptPayments);
+      }
+
+      if (reversedCustId) {
+        const custs = loadCustomers();
+        const updatedCusts = custs.map(c => {
+          if (c.id !== reversedCustId) return c;
+          const nextPlots = Array.isArray(c.assignedPlots)
+            ? c.assignedPlots.filter(p => p.toUpperCase() !== targetRef)
+            : [];
+          const nextProjMap = { ...(c.plotProjects || {}) };
+          Object.keys(nextProjMap).forEach(k => {
+            if (k.toUpperCase() === targetRef && (!nextProjMap[k] || nextProjMap[k] === resolvedProjectId)) {
+              delete nextProjMap[k];
+            }
+          });
+          return {
+            ...c,
+            assignedPlots: nextPlots,
+            plotProjects: nextProjMap,
+            totalInvested: Math.max(0, Number(c.totalInvested || 0) - reversedAmount),
+          };
+        });
+        saveCustomers(updatedCusts);
+      }
+    }
+
+    return normalizePlot(savedEntry, resolvedProjectId);
   },
 
   /** GET plot count stats for a project */
@@ -286,24 +552,293 @@ export const plotService = {
     return loadCustomers();
   },
 
+  getAllPayments() {
+    return loadPayments();
+  },
+
+  savePayments(payments) {
+    savePayments(payments);
+    return payments;
+  },
+
   getAllBrokers() {
     return loadBrokers();
   },
 
-  /** ADD a new customer on the fly */
+  getAllPlotsLocal() {
+    return loadPlots();
+  },
+
+  /**
+   * Single unified summary of a customer's plots, projects, paid/pending inflows,
+   * and seller/broker—either across all projects (scopeProjectId = null/'ALL')
+   * or strictly scoped inside one project.
+   */
+  getCustomerSummary(customer, scopeProjectId = null, preloadedPayments = null, preloadedPlots = null) {
+    if (!customer) {
+      return { plotEntries: [], plotLabels: [], projectIds: [], paid: 0, pending: 0, brokerName: 'Direct' };
+    }
+    const isScoped = Boolean(scopeProjectId && scopeProjectId !== 'ALL');
+    const paymentsList = Array.isArray(preloadedPayments) ? preloadedPayments : loadPayments();
+    const plotsList = Array.isArray(preloadedPlots) ? preloadedPlots : loadPlots();
+    const entryMap = new Map();
+
+    const addEntry = (plotNoRaw, projIdRaw) => {
+      const plotNo = String(plotNoRaw || '').trim();
+      if (!plotNo) return;
+      const projId = projIdRaw || customer.projectId || 'proj_001';
+      if (isScoped && projId !== scopeProjectId) return;
+      const key = `${projId}::${plotNo.toUpperCase()}`;
+      if (!entryMap.has(key)) {
+        entryMap.set(key, { plotNo, projectId: projId });
+      }
+    };
+
+    if (Array.isArray(customer.assignedPlots)) {
+      customer.assignedPlots.forEach(pl => {
+        const mappedProj = customer.plotProjects?.[pl] || customer.projectId || 'proj_001';
+        addEntry(pl, mappedProj);
+      });
+    }
+
+    plotsList
+      .filter(pl => pl.customerId === customer.id)
+      .forEach(pl => addEntry(pl.plotNo || pl.plotNumber, pl.projectId || scopeProjectId || customer.projectId));
+
+    const custPaymentsAll = paymentsList.filter(p => p.customerId === customer.id);
+    custPaymentsAll.forEach(p => {
+      const pl = p.plotNo || p.plotId;
+      if (pl) addEntry(pl, p.projectId || customer.projectId);
+    });
+
+    const scopedPayments = isScoped
+      ? custPaymentsAll.filter(p => p.projectId === scopeProjectId)
+      : custPaymentsAll;
+
+    const paidFromPayments = scopedPayments
+      .filter(p => p.status === 'Completed')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    const pendingFromPayments = scopedPayments
+      .filter(p => p.status === 'Pending')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+
+    const paid = scopedPayments.length > 0
+      ? paidFromPayments
+      : (!isScoped || scopeProjectId === customer.projectId ? Number(customer.totalInvested || 0) : 0);
+
+    const plotEntries = Array.from(entryMap.values());
+    const projectIds = [...new Set([
+      ...plotEntries.map(e => e.projectId),
+      ...(!isScoped && customer.projectId ? [customer.projectId] : []),
+    ].filter(Boolean))];
+
+    const scopedPlots = plotsList.filter(
+      pl => pl.customerId === customer.id && (!isScoped || pl.projectId === scopeProjectId)
+    );
+    const plotWithBroker = scopedPlots.find(pl => pl.brokerName || pl.brokerId);
+    const payWithBroker = scopedPayments.find(p => p.brokerName || p.brokerId);
+    const brokerName =
+      plotWithBroker?.brokerName ||
+      (plotWithBroker?.brokerId ? this.getBrokerName(plotWithBroker.brokerId) : null) ||
+      payWithBroker?.brokerName ||
+      (payWithBroker?.brokerId ? this.getBrokerName(payWithBroker.brokerId) : null) ||
+      (!isScoped || customer.projectId === scopeProjectId
+        ? (customer.brokerName || (customer.brokerId ? this.getBrokerName(customer.brokerId) : null))
+        : null) ||
+      'Direct';
+
+    return {
+      plotEntries,
+      plotLabels: plotEntries.map(e => e.plotNo),
+      projectIds,
+      paid,
+      pending: pendingFromPayments,
+      brokerName,
+    };
+  },
+
+  /** ADD a new payment transaction and sync customer investment totals */
+  addPayment(paymentData) {
+    const payments = loadPayments();
+    const customers = loadCustomers();
+    const matchedCustomer = customers.find(c => c.id === paymentData.customerId);
+    const amount = Number(paymentData.amount || 0);
+    const receiptNo =
+      paymentData.receipt ||
+      `REC-${new Date().getFullYear()}-${String(payments.length + 1).padStart(3, '0')}`;
+    const today = new Date().toISOString().split('T')[0];
+
+    const newPayment = {
+      id: paymentData.id || `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      customerId: paymentData.customerId || matchedCustomer?.id || 'cust_001',
+      customerName:
+        paymentData.customerName ||
+        matchedCustomer?.name ||
+        'Customer',
+      projectId: paymentData.projectId || matchedCustomer?.projectId || 'proj_001',
+      plotId: paymentData.plotId || paymentData.plotNo || 'P-01',
+      plotNo: paymentData.plotNo || paymentData.plotId || 'P-01',
+      amount,
+      type: paymentData.type || 'Token Advance (10%)',
+      method: paymentData.method || 'RTGS / NEFT',
+      status: paymentData.status || 'Completed',
+      dueDate: paymentData.dueDate || today,
+      paidDate:
+        (paymentData.status || 'Completed') === 'Completed'
+          ? (paymentData.paidDate || today)
+          : null,
+      receipt: receiptNo,
+      transactionRef:
+        paymentData.transactionRef || `TXN${Date.now().toString().slice(-8)}`,
+      brokerId: paymentData.brokerId || null,
+      brokerName: paymentData.brokerName || null,
+      sourcePlotId: paymentData.sourcePlotId || null,
+      autoFromPlotSale: Boolean(paymentData.autoFromPlotSale),
+      bankName: paymentData.bankName || 'HDFC Bank',
+      notes: paymentData.notes || '',
+      createdAt: new Date().toISOString(),
+    };
+
+    const updatedPayments = [newPayment, ...payments];
+    savePayments(updatedPayments);
+
+    // Keep customer's totalInvested, assignedPlots, and plotProjects in sync
+    if (matchedCustomer) {
+      const plotLabel = newPayment.plotId;
+      const existingPlots = Array.isArray(matchedCustomer.assignedPlots)
+        ? matchedCustomer.assignedPlots
+        : [];
+      const alreadyHas =
+        plotLabel &&
+        existingPlots.some(p => String(p).toUpperCase() === String(plotLabel).toUpperCase());
+      const nextPlots =
+        plotLabel && !alreadyHas
+          ? [...existingPlots, plotLabel]
+          : existingPlots;
+      const nextPlotProjects = {
+        ...(matchedCustomer.plotProjects || {}),
+        ...(plotLabel ? { [plotLabel]: newPayment.projectId } : {}),
+      };
+      const addedInvestment =
+        newPayment.status === 'Completed' ? amount : 0;
+
+      const updatedCustomers = customers.map(c =>
+        c.id === matchedCustomer.id
+          ? {
+              ...c,
+              assignedPlots: nextPlots,
+              plotProjects: nextPlotProjects,
+              totalInvested: Number(c.totalInvested || 0) + addedInvestment,
+              paymentStatus:
+                newPayment.status === 'Completed' && amount > 0 && c.paymentStatus === 'Awaiting Payment'
+                  ? 'Token Advance Paid'
+                  : c.paymentStatus,
+            }
+          : c
+      );
+      saveCustomers(updatedCustomers);
+    }
+
+    return newPayment;
+  },
+
+  /** ADD a new customer on the fly (and optionally record an initial payment) */
   addCustomer(customerData) {
     const customers = loadCustomers();
+    const initialPaymentAmount = Number(
+      customerData.initialPayment ?? customerData.bookingAmount ?? 0
+    );
+    const plotNo = customerData.plotNo?.trim() || customerData.plotId?.trim() || '';
+    const assignedPlots = Array.isArray(customerData.assignedPlots)
+      ? customerData.assignedPlots
+      : plotNo
+        ? [plotNo]
+        : [];
+    const today = new Date().toISOString().split('T')[0];
+
     const newCustomer = {
-      id: `cust_${Date.now()}`,
+      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: customerData.name.trim(),
       phone: customerData.phone?.trim() || '',
       email: customerData.email?.trim() || '',
-      city: customerData.city?.trim() || '',
+      city: customerData.city?.trim() || 'Pune',
+      address: customerData.address?.trim() || customerData.city?.trim() || 'Pune, Maharashtra',
+      pan: customerData.pan?.trim()?.toUpperCase() || 'PENDING',
+      aadhar: customerData.aadhar?.trim() || 'PENDING',
+      projectId: customerData.projectId || 'proj_001',
+      assignedPlots,
+      plotProjects: plotNo ? { [plotNo]: customerData.projectId || 'proj_001' } : {},
+      totalInvested: Number(customerData.totalInvested || 0),
+      status: customerData.status || 'Active',
+      agreementStatus: customerData.agreementStatus || 'Token Recd & Verified',
+      paymentStatus:
+        customerData.paymentStatus ||
+        (initialPaymentAmount > 0
+          ? customerData.initialPaymentStatus === 'Pending'
+            ? 'Payment Pending'
+            : 'Token Advance Paid'
+          : 'Awaiting Payment'),
+      bookingDate: customerData.bookingDate || today,
       createdAt: new Date().toISOString()
     };
+
     const updated = [newCustomer, ...customers];
     saveCustomers(updated);
-    return newCustomer;
+
+    if (initialPaymentAmount > 0) {
+      this.addPayment({
+        customerId: newCustomer.id,
+        customerName: newCustomer.name,
+        projectId: newCustomer.projectId,
+        plotId: plotNo || 'P-01',
+        plotNo: plotNo || 'P-01',
+        amount: initialPaymentAmount,
+        type: customerData.paymentType || 'Token Advance (10%)',
+        method: customerData.paymentMethod || 'RTGS / NEFT',
+        status: customerData.initialPaymentStatus || 'Completed',
+        bankName: customerData.bankName || 'HDFC Bank',
+        transactionRef: customerData.transactionRef || '',
+        notes: customerData.notes || `Initial booking payment for ${newCustomer.name}`,
+      });
+    }
+
+    // If a specific plotNo and projectId were provided, sync customer assignment into layout plots
+    if (plotNo && newCustomer.projectId) {
+      const plots = loadPlots();
+      const matchIdx = plots.findIndex(
+        p =>
+          p.projectId === newCustomer.projectId &&
+          ((p.plotNo || '').toUpperCase() === plotNo.toUpperCase() ||
+            (p.plotNumber || '').toUpperCase() === plotNo.toUpperCase())
+      );
+      const nextPlotStatus =
+        initialPaymentAmount > 0 && customerData.initialPaymentStatus !== 'Pending'
+          ? 'Sold'
+          : 'Reserved';
+      const plotPatch = {
+        plotNo,
+        plotNumber: plotNo,
+        projectId: newCustomer.projectId,
+        status: nextPlotStatus,
+        customerId: newCustomer.id,
+        customerName: newCustomer.name,
+        customerPhone: newCustomer.phone,
+        customerEmail: newCustomer.email,
+        customerAddress: newCustomer.address,
+        customerCity: newCustomer.city,
+        agreementStatus: newCustomer.agreementStatus,
+        paymentStatus: newCustomer.paymentStatus,
+        bookingDate: newCustomer.bookingDate,
+      };
+      if (matchIdx !== -1) {
+        plots[matchIdx] = { ...plots[matchIdx], ...plotPatch };
+      } else {
+        plots.push({ id: `plot-${plotNo}-${newCustomer.projectId}`, ...plotPatch });
+      }
+      savePlots(plots);
+    }
+
+    return loadCustomers().find(c => c.id === newCustomer.id) || newCustomer;
   },
 
   /** ADD a new broker on the fly */
@@ -327,6 +862,7 @@ export const plotService = {
     localStorage.removeItem(PLOTS_KEY);
     localStorage.removeItem(CUSTOMERS_KEY);
     localStorage.removeItem(BROKERS_KEY);
+    localStorage.removeItem(PAYMENTS_KEY);
   }
 };
 
