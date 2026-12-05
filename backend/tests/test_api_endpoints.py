@@ -324,6 +324,29 @@ def test_postgres_scheme_normalization_for_cloud_hosts(monkeypatch):
     assert s_render_no_db.get_database_url() == "sqlite:///./landos.db"
 
 
+def test_single_link_spa_and_api_coexistence():
+    """Verify FastAPI serves built React SPA routes alongside API/health endpoints on one link."""
+    from app.main import FRONTEND_INDEX_FILE
+
+    if FRONTEND_INDEX_FILE.exists():
+        root_html = client.get("/", headers={"Accept": "text/html"})
+        assert root_html.status_code == 200
+        assert "Kshetra" in root_html.text
+
+        deep_link = client.get("/projects/proj_001/layout", headers={"Accept": "text/html"})
+        assert deep_link.status_code == 200
+        assert "Kshetra" in deep_link.text
+
+        favicon_resp = client.get("/favicon.svg")
+        assert favicon_resp.status_code == 200
+
+        traversal_resp = client.get("/../../backend/app/core/config.py")
+        assert traversal_resp.status_code in (200, 404)
+        if traversal_resp.status_code == 200:
+            assert "POSTGRES_PASSWORD" not in traversal_resp.text
+
+
+
 
 
 

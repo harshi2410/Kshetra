@@ -29,7 +29,7 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
-    description="LandOS Real Estate Operating System API Backend",
+    description="Kshetra Real Estate Operating System API Backend",
     lifespan=lifespan
 )
 
@@ -98,8 +98,9 @@ if FRONTEND_DIST_DIR.exists():
         if full_path.startswith("api/") or full_path in {"docs", "redoc", "openapi.json"}:
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Not found")
-        candidate = FRONTEND_DIST_DIR / full_path
-        if full_path and candidate.exists() and candidate.is_file():
+        dist_root = FRONTEND_DIST_DIR.resolve()
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        if full_path and candidate.is_relative_to(dist_root) and candidate.exists() and candidate.is_file():
             return FileResponse(str(candidate))
         if FRONTEND_INDEX_FILE.exists():
             return FileResponse(str(FRONTEND_INDEX_FILE))
