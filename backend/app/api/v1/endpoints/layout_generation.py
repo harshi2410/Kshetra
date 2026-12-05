@@ -27,6 +27,7 @@ from app.engine.planning_norms_engine import planning_norms_engine_instance, Dyn
 from app.engine.boundary_detection_engine import boundary_detection_engine_instance
 from app.engine.satellite_boundary_detector import satellite_boundary_detector_instance
 from app.services.storage_service import storage_service_instance
+from app.services.json_store_service import json_store_instance
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -430,7 +431,7 @@ def confirm_boundary(project_id: str, req: ConfirmBoundaryRequest, db: Session =
         except Exception:
             pass
 
-    return {
+    res_payload = {
         "projectId": project_id,
         "status": "LOCKED",
         "isConfirmed": True,
@@ -447,6 +448,9 @@ def confirm_boundary(project_id: str, req: ConfirmBoundaryRequest, db: Session =
         "shapeType": shape_meta.get("shapeType", "IRREGULAR"),
         "message": f"Land boundary successfully verified and locked ({shape_meta.get('shapeType')}). Ready for UDCPR layout generation."
     }
+    json_store_instance.write_new_record("layouts", "boundary_confirmed", project_id, res_payload)
+    json_store_instance.write_project_snapshot(db, project_id, event="boundary_confirmed")
+    return res_payload
 
 
 # ──────────────────────────────── Layout Generation Endpoints ────────────────────────────────
@@ -652,7 +656,7 @@ def generate_layouts(project_id: str, req: GenerateLayoutsRequest, db: Session =
         for p in saved_plots_records
     ]
 
-    return {
+    gen_payload = {
         "projectId": project_id,
         "validOptionsCount": len(saved_summaries),
         "message": f"Successfully generated {len(saved_summaries)} valid layout options under Maharashtra UDCPR norms.",
@@ -663,6 +667,14 @@ def generate_layouts(project_id: str, req: GenerateLayoutsRequest, db: Session =
         "activeSvgContent": first_svg,
         "plots": plots_response,
     }
+    json_store_instance.write_new_record("layouts", "generated_layout", project_id, {
+        "projectId": project_id,
+        "validOptionsCount": len(saved_summaries),
+        "activeVariantId": gen_payload["activeVariantId"],
+        "plotsCount": len(plots_response),
+    })
+    json_store_instance.write_project_snapshot(db, project_id, event="layouts_generated")
+    return gen_payload
 
 
 @router.get("/projects/{project_id}/variants", response_model=List[VariantSummary])
@@ -858,12 +870,15 @@ def select_variant(project_id: str, variant_id: str, db: Session = Depends(get_d
 
     db.commit()
 
-    return {
+    sel_payload = {
         "projectId": project_id,
         "selectedVariantId": variant_id,
         "message": f"Variant '{selected.strategy_name}' selected as primary layout",
         "totalPlots": len(plots_data),
     }
+    json_store_instance.write_new_record("layouts", "variant_selected", project_id, sel_payload)
+    json_store_instance.write_project_snapshot(db, project_id, event="variant_selected")
+    return sel_payload
 
 
 @router.get("/projects/{project_id}/variants/{variant_id}/export/dxf")

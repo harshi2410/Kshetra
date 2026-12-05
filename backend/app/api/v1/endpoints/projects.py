@@ -12,6 +12,7 @@ from app.api.v1.endpoints.ai_pipeline import execute_ai_pipeline_job
 
 
 from app.services.project_service import project_service_instance
+from app.services.json_store_service import json_store_instance
 
 router = APIRouter()
 
@@ -24,6 +25,8 @@ def create_project(project_in: ProjectCreate, db: Session = Depends(get_db)):
     """
     try:
         created_project = project_service_instance.create_project(db, project_in)
+        if created_project and created_project.get("id"):
+            json_store_instance.write_project_snapshot(db, created_project["id"], event="project_created")
         return created_project
     except Exception as e:
         raise HTTPException(
@@ -217,7 +220,10 @@ def update_project_plot(project_id: str, plot_id: str, payload: PlotUpdate, db: 
     Updates plot inventory record (status = AVAILABLE, RESERVED, SOLD, BLOCKED, notes, customerId, reservationDate).
     Preserves pipeline-generated spatial geometry and area.
     """
-    return project_service_instance.update_project_plot(db, project_id, plot_id, payload)
+    res = project_service_instance.update_project_plot(db, project_id, plot_id, payload)
+    json_store_instance.write_new_record("plots", f"plot_{project_id}", plot_id, res)
+    json_store_instance.write_project_snapshot(db, project_id, event="plot_updated")
+    return res
 
 
 @router.get("/{project_id}/plots/{plot_id}", response_model=PlotResponse, summary="Get single plot details with active booking and customer info")
@@ -234,7 +240,10 @@ def book_project_plot(project_id: str, plot_id: str, payload: PlotBookingCreate,
     Books an available plot, updates status from AVAILABLE to BOOKED, records customer & payment info,
     calculates financial balances, and protects against duplicate concurrent bookings.
     """
-    return project_service_instance.book_plot(db, project_id, plot_id, payload)
+    res = project_service_instance.book_plot(db, project_id, plot_id, payload)
+    json_store_instance.write_new_record("bookings", f"booking_{project_id}", plot_id, res)
+    json_store_instance.write_project_snapshot(db, project_id, event="plot_booked")
+    return res
 
 
 @router.put("/{project_id}/bookings/{booking_id}", summary="Update existing booking and customer info")
@@ -243,7 +252,10 @@ def update_project_booking(project_id: str, booking_id: str, payload: PlotBookin
     Updates customer details, payment amounts, and notes for an existing booking.
     Automatically recalculates remaining balance.
     """
-    return project_service_instance.update_booking(db, project_id, booking_id, payload)
+    res = project_service_instance.update_booking(db, project_id, booking_id, payload)
+    json_store_instance.write_new_record("bookings", f"booking_update_{project_id}", booking_id, res)
+    json_store_instance.write_project_snapshot(db, project_id, event="booking_updated")
+    return res
 
 
 @router.post("/{project_id}/bookings/{booking_id}/cancel", summary="Cancel a plot booking and release plot back to AVAILABLE")
@@ -251,7 +263,10 @@ def cancel_project_booking(project_id: str, booking_id: str, db: Session = Depen
     """
     Cancels an active booking, releases plot back to AVAILABLE (GREEN), and preserves audit history.
     """
-    return project_service_instance.cancel_booking(db, project_id, booking_id)
+    res = project_service_instance.cancel_booking(db, project_id, booking_id)
+    json_store_instance.write_new_record("bookings", f"booking_cancel_{project_id}", booking_id, res)
+    json_store_instance.write_project_snapshot(db, project_id, event="booking_cancelled")
+    return res
 
 
 @router.get("/{project_id}/bookings", response_model=List[PlotBookingResponse], summary="List all bookings for a project")

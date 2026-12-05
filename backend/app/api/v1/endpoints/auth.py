@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.user import User
 from app.core.config import settings
+from app.services.json_store_service import json_store_instance
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +163,10 @@ async def authenticate_google(
     # Issue application session token
     session_token = f"landos-jwt-{user.role}-{int(time.time())}-{uuid.uuid4().hex[:10]}"
 
+    user_dict = user.to_dict()
+    json_store_instance.write_new_record("users", "user_login", user.id, user_dict)
+
     return GoogleAuthResponse(
-        user=user.to_dict(),
+        user=user_dict,
         token=session_token
     )

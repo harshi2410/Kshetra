@@ -50,6 +50,7 @@ backend/scratch_validation/uploads/
 *.sqlite3
 storage/benchmarks/*/results/
 storage/exports/*
+backend/app/db/json_store/**/*.json
 
 
 # ── pytest ────────────────────────────────────

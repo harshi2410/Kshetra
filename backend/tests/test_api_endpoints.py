@@ -346,6 +346,76 @@ def test_single_link_spa_and_api_coexistence():
             assert "POSTGRES_PASSWORD" not in traversal_resp.text
 
 
+def test_json_store_creates_new_json_files_in_db_folder(tmp_path, monkeypatch):
+    """Verify projects, customers, brokers, and payments always create new JSON files in db/json_store."""
+    import json
+
+    monkeypatch.setenv("KSHETRA_JSON_DB_DIR", str(tmp_path))
+
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "JSON Persistence Project",
+            "developer": "Kshetra Infra",
+            "type": "Residential",
+            "landClassification": "N.A. Residential",
+            "state": "Maharashtra",
+            "district": "Pune",
+            "taluka": "Haveli",
+            "cityVillage": "Pune",
+            "pincode": "411001",
+            "surveyNumbers": ["12/A"],
+            "grossArea": 1.5,
+            "areaUnit": "Acres",
+        },
+    )
+    assert proj_resp.status_code == 201
+    proj_id = proj_resp.json()["id"]
+
+    brok_resp = client.post("/api/v1/crm/brokers", json={"name": "Kshetra Realty", "phone": "+91 98000 11111"})
+    assert brok_resp.status_code == 200
+
+    cust_resp = client.post(
+        "/api/v1/crm/customers",
+        json={"name": "Meera Patil", "phone": "+91 98000 22222", "projectId": proj_id, "assignedPlots": ["P-05"]},
+    )
+    assert cust_resp.status_code == 200
+    cust_id = cust_resp.json()["id"]
+
+    pay_resp1 = client.post(
+        "/api/v1/crm/payments",
+        json={"customerId": cust_id, "customerName": "Meera Patil", "projectId": proj_id, "plotNo": "P-05", "amount": 500000},
+    )
+    assert pay_resp1.status_code == 200
+
+    pay_resp2 = client.post(
+        "/api/v1/crm/payments",
+        json={"customerId": cust_id, "customerName": "Meera Patil", "projectId": proj_id, "plotNo": "P-05", "amount": 750000},
+    )
+    assert pay_resp2.status_code == 200
+
+    project_files = list((tmp_path / "projects").glob("*.json"))
+    customer_files = list((tmp_path / "customers").glob("*.json"))
+    payment_files = list((tmp_path / "payments").glob("*.json"))
+    broker_files = list((tmp_path / "brokers").glob("*.json"))
+
+    assert len(project_files) >= 4
+    assert len(customer_files) == 1
+    assert len(payment_files) == 2
+    assert len(broker_files) == 1
+
+    latest_list = client.get("/api/v1/crm/json-files?category=payments").json()
+    assert latest_list["count"] == 2
+    first_file = latest_list["files"][0]
+    fetched = client.get(f"/api/v1/crm/json-files/{first_file['relativePath']}").json()
+    assert fetched["category"] == "payments"
+    assert fetched["data"]["customerName"] == "Meera Patil"
+
+    parsed = json.loads(customer_files[0].read_text(encoding="utf-8"))
+    assert parsed["data"]["name"] == "Meera Patil"
+
+
+
 
 
 

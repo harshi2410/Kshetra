@@ -1,12 +1,13 @@
 import json
 import uuid
 from typing import Dict, List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.crm import CrmCustomer, CrmBroker, CrmPayment
+from app.services.json_store_service import json_store_instance
 
 router = APIRouter()
 
@@ -175,7 +176,10 @@ def upsert_customer(payload: CustomerUpsert, db: Session = Depends(get_db)):
         existing.booking_date = payload.bookingDate or existing.booking_date
         db.commit()
         db.refresh(existing)
-        return _serialize_customer(existing)
+        data = _serialize_customer(existing)
+        json_store_instance.write_new_record("customers", "customer", existing.id, data)
+        json_store_instance.write_project_snapshot(db, existing.project_id, event="customer_updated")
+        return data
 
     rec = CrmCustomer(
         id=cid,
@@ -200,7 +204,10 @@ def upsert_customer(payload: CustomerUpsert, db: Session = Depends(get_db)):
     db.add(rec)
     db.commit()
     db.refresh(rec)
-    return _serialize_customer(rec)
+    data = _serialize_customer(rec)
+    json_store_instance.write_new_record("customers", "customer", rec.id, data)
+    json_store_instance.write_project_snapshot(db, rec.project_id, event="customer_created")
+    return data
 
 
 @router.post("/payments")
@@ -229,7 +236,10 @@ def upsert_payment(payload: PaymentUpsert, db: Session = Depends(get_db)):
         existing.notes = payload.notes or ""
         db.commit()
         db.refresh(existing)
-        return _serialize_payment(existing)
+        data = _serialize_payment(existing)
+        json_store_instance.write_new_record("payments", "payment", existing.id, data)
+        json_store_instance.write_project_snapshot(db, existing.project_id, event="payment_updated")
+        return data
 
     rec = CrmPayment(
         id=pid,
@@ -256,7 +266,10 @@ def upsert_payment(payload: PaymentUpsert, db: Session = Depends(get_db)):
     db.add(rec)
     db.commit()
     db.refresh(rec)
-    return _serialize_payment(rec)
+    data = _serialize_payment(rec)
+    json_store_instance.write_new_record("payments", "payment", rec.id, data)
+    json_store_instance.write_project_snapshot(db, rec.project_id, event="payment_created")
+    return data
 
 
 @router.delete("/payments/by-plot/{project_id}/{plot_no}")
@@ -275,6 +288,13 @@ def delete_auto_sale_payment_for_plot(project_id: str, plot_no: str, db: Session
             deleted += 1
     if deleted:
         db.commit()
+        json_store_instance.write_new_record(
+            "payments",
+            f"payment_reversal_{project_id}",
+            plot_no,
+            {"projectId": project_id, "plotNo": plot_no, "deletedCount": deleted},
+        )
+        json_store_instance.write_project_snapshot(db, project_id, event="payment_reversed")
     return {"deleted": deleted}
 
 
@@ -289,7 +309,9 @@ def upsert_broker(payload: BrokerUpsert, db: Session = Depends(get_db)):
         existing.commission = float(payload.commission or 2.0)
         db.commit()
         db.refresh(existing)
-        return _serialize_broker(existing)
+        data = _serialize_broker(existing)
+        json_store_instance.write_new_record("brokers", "broker", existing.id, data)
+        return data
 
     rec = CrmBroker(
         id=bid,
@@ -301,4 +323,22 @@ def upsert_broker(payload: BrokerUpsert, db: Session = Depends(get_db)):
     db.add(rec)
     db.commit()
     db.refresh(rec)
-    return _serialize_broker(rec)
+    data = _serialize_broker(rec)
+    json_store_instance.write_new_record("brokers", "broker", rec.id, data)
+    return data
+
+
+@router.get("/json-files")
+def list_json_store_files(category: Optional[str] = Query(None)):
+    """List generated JSON snapshot files inside backend/app/db/json_store/."""
+    files = json_store_instance.list_files(category=category)
+    return {"count": len(files), "files": files}
+
+
+@router.get("/json-files/{category}/{filename}")
+def get_json_store_file(category: str, filename: str):
+    """Read a specific JSON snapshot file from backend/app/db/json_store/."""
+    content = json_store_instance.read_file(category=category, filename=filename)
+    if content is None:
+        raise HTTPException(status_code=404, detail="JSON store file not found")
+    return content
