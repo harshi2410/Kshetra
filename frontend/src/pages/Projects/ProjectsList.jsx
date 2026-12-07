@@ -56,6 +56,9 @@ export default function ProjectsList() {
 
   useEffect(() => {
     fetchProjects();
+    const onProjUpdate = () => fetchProjects();
+    window.addEventListener('landos:projects-updated', onProjUpdate);
+    return () => window.removeEventListener('landos:projects-updated', onProjUpdate);
   }, []);
 
   // Extract unique cities list dynamically from projects data

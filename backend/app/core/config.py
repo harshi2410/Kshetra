@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     
     # Google OAuth
     GOOGLE_CLIENT_ID: Optional[str] = None
+
+    # Optional AI / LLM Copilot settings (works out-of-the-box with built-in engine if unset)
+    GEMINI_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: Optional[str] = None
+    AI_PROVIDER: str = "auto"  # auto | gemini | openai | builtin
+    AI_MODEL: Optional[str] = None
     
     def get_database_url(self) -> str:
         if self.DATABASE_URL and self.DATABASE_URL.strip():

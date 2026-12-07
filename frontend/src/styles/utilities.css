@@ -431,3 +431,47 @@ html, body {
 .animate-landos-fade {
   animation: landos-fade-in 0.15s ease-out forwards;
 }
+
+/* ── Right-Hand Side Docked AI Copilot Panel ── */
+.ai-copilot-docked-panel {
+  position: fixed;
+  top: var(--df-navbar-height);
+  right: 0;
+  bottom: 0;
+  width: 380px;
+  z-index: 350;
+  background-color: var(--df-card-bg);
+  border-left: 1px solid var(--df-border);
+  box-shadow: -4px 0 18px rgba(159, 18, 57, 0.06);
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-copilot-mobile-backdrop {
+  display: none;
+}
+
+.app-main-layout.copilot-docked-open {
+  margin-right: 380px;
+}
+
+@media (max-width: 1080px) {
+  .app-main-layout.copilot-docked-open {
+    margin-right: 0 !important;
+  }
+  .ai-copilot-docked-panel {
+    top: 0;
+    width: min(420px, 100vw);
+    z-index: 1201;
+    box-shadow: var(--df-shadow-lg);
+    animation: landos-drawer-right 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ai-copilot-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background-color: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(3px);
+  }
+}

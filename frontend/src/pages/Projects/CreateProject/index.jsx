@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { 
   Check, ChevronRight, Upload, X, ArrowLeft, Building2, MapPin, 
   Layers, Calendar, IndianRupee, Tag, FileText, Compass, ShieldCheck, 
   Plus, Edit2, AlertCircle, File, CheckCircle2, AlertTriangle,
-  Sparkles, Sliders, ChevronDown, CheckCheck, Landmark, Globe, Maximize2
+  Sparkles, Sliders, ChevronDown, CheckCheck, Landmark, Globe, Maximize2,
+  Wand2, Zap, Loader2
 } from 'lucide-react';
 import projectService from '../../../services/projectService';
+import aiCopilotService from '../../../services/aiCopilotService';
 import { Button, Badge } from '../../../components/ui';
 
 const STEPS = [
@@ -71,12 +73,102 @@ export default function CreateProject() {
   };
 
   const [form, setForm] = useState(INITIAL_FORM);
+  const [aiDraftMeta, setAiDraftMeta] = useState(null);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNotice, setAiNotice] = useState('');
   const [surveyTagInput, setSurveyTagInput] = useState('');
   const [layoutFile, setLayoutFile] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [saving, setSaving] = useState(false);
   const [creationStatus, setCreationStatus] = useState('');
   const [errors, setErrors] = useState({});
+
+  const applyAiDraftToForm = (draft) => {
+    if (!draft) return;
+    setForm(prev => ({
+      ...prev,
+      name: draft.name || prev.name,
+      developer: draft.developer || prev.developer,
+      type: draft.type || prev.type,
+      landClassification: draft.landClassification || prev.landClassification,
+      description: draft.description || prev.description,
+      state: draft.state || prev.state,
+      district: draft.district || prev.district,
+      taluka: draft.taluka || prev.taluka,
+      cityVillage: draft.cityVillage || prev.cityVillage,
+      pincode: draft.pincode || prev.pincode,
+      surveyNumbers: Array.isArray(draft.surveyNumbers) && draft.surveyNumbers.length > 0 ? draft.surveyNumbers : prev.surveyNumbers,
+      latitude: draft.latitude !== undefined && draft.latitude !== null ? String(draft.latitude) : prev.latitude,
+      longitude: draft.longitude !== undefined && draft.longitude !== null ? String(draft.longitude) : prev.longitude,
+      approvingAuthority: draft.approvingAuthority || prev.approvingAuthority,
+      reraNo: draft.reraNo || prev.reraNo,
+      grossArea: draft.grossArea !== undefined ? String(draft.grossArea) : prev.grossArea,
+      areaUnit: draft.areaUnit || prev.areaUnit,
+      baseRatePerSqFt: draft.baseRatePerSqFt !== undefined ? String(draft.baseRatePerSqFt) : prev.baseRatePerSqFt,
+      priceMin: draft.priceMin !== undefined ? String(draft.priceMin) : prev.priceMin,
+      priceMax: draft.priceMax !== undefined ? String(draft.priceMax) : prev.priceMax,
+      startDate: draft.startDate || prev.startDate,
+      expectedCompletion: draft.expectedCompletion || prev.expectedCompletion,
+    }));
+    setAiDraftMeta(draft);
+    setErrors({});
+    setAiNotice(
+      `AI auto-filled all steps for "${draft.name}" (${draft.grossArea} ${draft.areaUnit} · ${draft.cityVillage}, ${draft.district}). Review any step or click Review & Create!`
+    );
+  };
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem('kshetra_ai_wizard_draft');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        sessionStorage.removeItem('kshetra_ai_wizard_draft');
+        applyAiDraftToForm(parsed);
+      }
+    } catch {}
+
+    const handler = (e) => applyAiDraftToForm(e.detail);
+    window.addEventListener('kshetra:apply-wizard-draft', handler);
+    return () => window.removeEventListener('kshetra:apply-wizard-draft', handler);
+  }, []);
+
+  const handleAiFillForm = async () => {
+    if (!aiPrompt.trim() || aiBusy) return;
+    try {
+      setAiBusy(true);
+      setAiNotice('');
+      const res = await aiCopilotService.parseProjectPrompt(aiPrompt.trim(), aiDraftMeta);
+      if (res?.draft) {
+        applyAiDraftToForm(res.draft);
+      }
+    } catch (err) {
+      setAiNotice(`AI parsing error: ${err.message}`);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleAiInstantCreate = async () => {
+    if (!aiPrompt.trim() || aiBusy) return;
+    try {
+      setAiBusy(true);
+      setSaving(true);
+      setCreationStatus('AI Copilot is understanding your land specs, locking boundary & generating UDCPR plots…');
+      const res = await aiCopilotService.createProjectFromSpec({ prompt: aiPrompt.trim() });
+      if (res?.project?.id) {
+        setCreationStatus('Complete! Opening interactive Layout Map…');
+        setTimeout(() => {
+          navigate(`/projects/${res.project.id}/layout`);
+        }, 350);
+      }
+    } catch (err) {
+      setAiNotice(`AI creation error: ${err.message}`);
+      setSaving(false);
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const setField = (field, val) => {
     setForm(f => ({ ...f, [field]: val }));
@@ -248,19 +340,40 @@ export default function CreateProject() {
         // Auto-detect & confirm boundary, and build initial 2D plot system
         try {
           setCreationStatus('Detecting authentic boundary polygon & generating UDCPR plot system…');
-          const bRes = await projectService.detectBoundary(newProject.id);
-          const polygon = bRes?.polygon || bRes?.detectedBoundary || bRes?.polygonVertices;
-          if (polygon && polygon.length >= 3) {
-            await projectService.confirmBoundary(newProject.id, { polygonVertices: polygon });
-            const xs = polygon.map(p => p[0]);
-            const ys = polygon.map(p => p[1]);
-            const lenFt = Math.max(80, Math.max(...xs) - Math.min(...xs));
-            const brdFt = Math.max(60, Math.max(...ys) - Math.min(...ys));
-            await projectService.generateLayouts(newProject.id, {
-              lengthFt: lenFt,
-              breadthFt: brdFt,
-              polygonVertices: polygon
+          if (aiDraftMeta?.polygonVertices && aiDraftMeta.polygonVertices.length >= 3) {
+            await projectService.confirmBoundary(newProject.id, {
+              polygonVertices: aiDraftMeta.polygonVertices,
+              satelliteCoords: aiDraftMeta.satelliteCoords,
             });
+            await projectService.generateLayouts(newProject.id, {
+              lengthFt: aiDraftMeta.lengthFt,
+              breadthFt: aiDraftMeta.breadthFt,
+              polygonVertices: aiDraftMeta.polygonVertices,
+              satelliteCoords: aiDraftMeta.satelliteCoords,
+              jurisdictionId: aiDraftMeta.jurisdictionId || 'IN_MH_PMC',
+              cityArea: form.cityVillage,
+              landUse: aiDraftMeta.landUse || 'RESIDENTIAL',
+              isCongested: Boolean(aiDraftMeta.isCongested),
+              targetPlotSqft: aiDraftMeta.targetPlotSqft,
+              roadWidthFt: aiDraftMeta.roadWidthFt,
+              gardenPercentage: aiDraftMeta.gardenPercentage,
+              setbackFt: aiDraftMeta.setbackFt,
+            });
+          } else {
+            const bRes = await projectService.detectBoundary(newProject.id);
+            const polygon = bRes?.polygon || bRes?.detectedBoundary || bRes?.polygonVertices;
+            if (polygon && polygon.length >= 3) {
+              await projectService.confirmBoundary(newProject.id, { polygonVertices: polygon });
+              const xs = polygon.map(p => p[0]);
+              const ys = polygon.map(p => p[1]);
+              const lenFt = Math.max(80, Math.max(...xs) - Math.min(...xs));
+              const brdFt = Math.max(60, Math.max(...ys) - Math.min(...ys));
+              await projectService.generateLayouts(newProject.id, {
+                lengthFt: lenFt,
+                breadthFt: brdFt,
+                polygonVertices: polygon
+              });
+            }
           }
         } catch (boundaryErr) {
           console.warn('Initial plot system generation:', boundaryErr);
@@ -404,6 +517,142 @@ export default function CreateProject() {
             Save Draft
           </button>
         </div>
+      </div>
+
+      {/* ── AI Project Assistant Quick-Fill & Instant Plot Generator ── */}
+      <div style={{
+        background: 'var(--df-card-bg)',
+        border: '1px solid var(--df-card-border)',
+        borderLeft: '4px solid var(--df-accent)',
+        borderRadius: '8px',
+        padding: '14px 16px',
+        boxShadow: 'var(--df-shadow-xs)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{
+              width: '28px', height: '28px', borderRadius: '7px',
+              background: 'var(--df-accent)', color: '#fff',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <Sparkles style={{ width: '15px', height: '15px' }} />
+            </div>
+            <div>
+              <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--df-text)' }}>
+                Create Quickly with Kshetra AI Agent
+              </div>
+              <div style={{ fontSize: '11.5px', color: 'var(--df-text-muted)' }}>
+                Explain your land measurements, location, plot sizes & requirements in plain text — AI fills every step or generates plots immediately.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('kshetra:open-copilot'))}
+            style={{
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid rgba(159, 18, 57, 0.25)',
+              background: 'var(--df-card-bg)',
+              color: 'var(--df-accent)',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Open Full AI Chat
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'stretch' }}>
+          <input
+            type="text"
+            value={aiPrompt}
+            onChange={e => setAiPrompt(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAiFillForm();
+              }
+            }}
+            placeholder='e.g. "5 acre residential project called Royal Palms in Wagholi Pune by Sahyadri Infra, gut 142/1, 1200 sqft plots, 30 ft road, rate 3500/sqft"'
+            style={{
+              flex: 1,
+              minWidth: '260px',
+              height: '40px',
+              padding: '0 12px',
+              borderRadius: '7px',
+              border: '1px solid var(--df-border-input)',
+              background: 'var(--df-card-bg)',
+              color: 'var(--df-text)',
+              fontSize: '12.5px',
+              outline: 'none',
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleAiFillForm}
+            disabled={aiBusy || !aiPrompt.trim()}
+            style={{
+              height: '40px',
+              padding: '0 14px',
+              borderRadius: '7px',
+              border: '1px solid var(--df-accent)',
+              background: 'var(--df-card-bg)',
+              color: 'var(--df-accent)',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: aiBusy || !aiPrompt.trim() ? 'not-allowed' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              opacity: aiBusy || !aiPrompt.trim() ? 0.65 : 1,
+            }}
+          >
+            {aiBusy ? <Loader2 style={{ width: '14px', height: '14px', animation: 'spin 1s linear infinite' }} /> : <Wand2 style={{ width: '14px', height: '14px' }} />}
+            Auto-Fill Form
+          </button>
+          <button
+            type="button"
+            onClick={handleAiInstantCreate}
+            disabled={aiBusy || saving || !aiPrompt.trim()}
+            style={{
+              height: '40px',
+              padding: '0 16px',
+              borderRadius: '7px',
+              border: 'none',
+              background: 'var(--df-accent)',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: aiBusy || saving || !aiPrompt.trim() ? 'not-allowed' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              opacity: aiBusy || saving || !aiPrompt.trim() ? 0.65 : 1,
+            }}
+          >
+            <Zap style={{ width: '14px', height: '14px' }} />
+            Instant Create & Generate Plots
+          </button>
+        </div>
+
+        {aiNotice && (
+          <div style={{
+            fontSize: '11.5px',
+            fontWeight: 600,
+            color: aiNotice.startsWith('AI') && aiNotice.includes('error') ? 'var(--df-danger)' : 'var(--df-success)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+          }}>
+            <CheckCircle2 style={{ width: '14px', height: '14px', flexShrink: 0 }} />
+            <span>{aiNotice}</span>
+          </div>
+        )}
       </div>
 
       {/* ── Stepper Navigation Ribbon (Theme-Matched) ── */}

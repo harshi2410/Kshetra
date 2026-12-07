@@ -5,11 +5,12 @@ import {
   Files, BarChart3, Settings, Menu, X, Search, Bell,
   Sun, Moon, ChevronDown, User, LogOut, ChevronRight,
   ArrowLeft, TableProperties, Award, FileText, PieChart, LayoutGrid,
-  Building2, MapPin, Layers, ShieldCheck
+  Building2, MapPin, Layers, ShieldCheck, Sparkles
 } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import useAuth from '../auth/useAuth';
 import projectService from '../services/projectService';
+import AiCopilotDrawer from '../components/ai_copilot/AiCopilotDrawer';
 
 /* ─── Global Nav structure ─── */
 const GLOBAL_NAV_SECTIONS = [
@@ -63,7 +64,14 @@ export default function ContentLayout() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isCopilotOpen, setIsCopilotOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1080 : true));
   const [activeProject, setActiveProject] = useState(null);
+
+  useEffect(() => {
+    const openHandler = () => setIsCopilotOpen(true);
+    window.addEventListener('kshetra:open-copilot', openHandler);
+    return () => window.removeEventListener('kshetra:open-copilot', openHandler);
+  }, []);
 
   // Check if current URL is inside a specific project or create project wizard
   const isCreateProject = location.pathname.startsWith('/projects/new');
@@ -395,7 +403,32 @@ export default function ContentLayout() {
         <div style={{ flex: 1 }} />
 
         {/* Right controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+
+          {/* Kshetra AI Copilot Trigger */}
+          <button
+            onClick={() => setIsCopilotOpen(v => !v)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              height: '32px',
+              padding: '0 11px',
+              borderRadius: '999px',
+              border: '1px solid var(--df-accent)',
+              background: isCopilotOpen ? 'var(--df-accent)' : 'var(--df-accent-soft)',
+              color: isCopilotOpen ? '#ffffff' : 'var(--df-accent)',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              transition: 'all 0.15s ease',
+            }}
+            title={isCopilotOpen ? 'Hide Kshetra AI Copilot' : 'Show Kshetra AI Copilot'}
+          >
+            <Sparkles style={{ width: '13px', height: '13px' }} />
+            <span className="hide-on-mobile">Kshetra AI</span>
+          </button>
 
           {/* Theme toggle */}
           <button
@@ -615,7 +648,7 @@ export default function ContentLayout() {
 
       {/* MAIN CONTENT AREA (Responsive Margins & Padding) */}
       <main
-        className="app-main-layout"
+        className={`app-main-layout${isCopilotOpen ? ' copilot-docked-open' : ''}`}
         style={{
           marginLeft: isSidebarCollapsed ? '64px' : 'var(--df-sidebar-width, 240px)',
           marginTop: 'var(--df-navbar-height)',
@@ -623,11 +656,42 @@ export default function ContentLayout() {
           backgroundColor: 'var(--df-bg)',
           overflowY: 'auto',
           padding: '16px 20px 28px',
-          transition: 'margin-left 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+          transition: 'margin-left 0.2s cubic-bezier(0.16, 1, 0.3, 1), margin-right 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
         <Outlet />
       </main>
+
+      {/* Floating AI Copilot Launcher */}
+      {!isCopilotOpen && (
+        <button
+          onClick={() => setIsCopilotOpen(true)}
+          aria-label="Launch Kshetra AI Copilot"
+          style={{
+            position: 'fixed',
+            right: '22px',
+            bottom: '22px',
+            zIndex: 950,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '11px 16px',
+            borderRadius: '999px',
+            border: 'none',
+            background: 'var(--df-accent)',
+            color: '#ffffff',
+            fontSize: '13px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            boxShadow: '0 10px 26px rgba(159, 18, 57, 0.36)',
+          }}
+        >
+          <Sparkles style={{ width: '16px', height: '16px' }} />
+          <span>Ask Kshetra AI</span>
+        </button>
+      )}
+
+      <AiCopilotDrawer isOpen={isCopilotOpen} onClose={() => setIsCopilotOpen(false)} />
 
     </div>
   );
