@@ -3,6 +3,7 @@
 
 LandOS combines automated boundary perception (satellite/aerial imagery, blueprints, PDFs, and DXF CAD files) with a computational-geometry layout generation engine (`Shapely` / GEOS + `OpenCV`) and an interactive React + Leaflet workspace.
 deployed : https://kshetra-app.onrender.com
+
 ---
 
 ## Key Capabilities
