@@ -1,9 +1,8 @@
 # Kshetra LandOS
-deployed : https://kshetra-app.onrender.com
 **AI Real Estate Operating System & Maharashtra UDCPR 2020 Plot Layout Generator**
 
 LandOS combines automated boundary perception (satellite/aerial imagery, blueprints, PDFs, and DXF CAD files) with a computational-geometry layout generation engine (`Shapely` / GEOS + `OpenCV`) and an interactive React + Leaflet workspace.
-
+deployed : https://kshetra-app.onrender.com
 ---
 
 ## Key Capabilities
