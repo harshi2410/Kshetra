@@ -1,15 +1,20 @@
 import logging
 import uuid
-import time
 import httpx
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.models.user import User
+from app.models.user import User, UserCredential
 from app.core.config import settings
+from app.core.auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from app.services.json_store_service import json_store_instance
 
 logger = logging.getLogger(__name__)
@@ -21,9 +26,20 @@ class GoogleAuthRequest(BaseModel):
     credential: Optional[str] = None
     access_token: Optional[str] = None
 
-class GoogleAuthResponse(BaseModel):
+class AuthSessionResponse(BaseModel):
     user: dict
     token: str
+
+
+class EmailRegisterRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=6)
+
+
+class EmailLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3)
+    password: str = Field(..., min_length=1)
 
 
 @router.get("/config", summary="Public authentication configuration")
@@ -37,7 +53,63 @@ def get_auth_config():
     }
 
 
-@router.post("/google", response_model=GoogleAuthResponse, summary="Authenticate or Register via Google OAuth")
+@router.post("/register", response_model=AuthSessionResponse, status_code=status.HTTP_201_CREATED, summary="Register email/password user and issue signed token")
+def register_user(payload: EmailRegisterRequest, db: Session = Depends(get_db)):
+    clean_email = payload.email.strip().lower()
+    if "@" not in clean_email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid email address.")
+
+    existing = db.query(User).filter(User.email == clean_email).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email address already exists. Please sign in instead.",
+        )
+
+    user = User(
+        id=str(uuid.uuid4()),
+        email=clean_email,
+        name=payload.name.strip(),
+        role="admin",
+        auth_provider="email",
+        email_verified=False,
+    )
+    db.add(user)
+    db.flush()
+    db.add(UserCredential(user_id=user.id, password_hash=hash_password(payload.password)))
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user)
+    return AuthSessionResponse(user=user.to_dict(), token=token)
+
+
+@router.post("/login", response_model=AuthSessionResponse, summary="Authenticate email/password user and issue signed token")
+def login_user(payload: EmailLoginRequest, db: Session = Depends(get_db)):
+    clean_email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == clean_email).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password. Please check your credentials.",
+        )
+    cred = db.query(UserCredential).filter(UserCredential.user_id == user.id).first()
+    if not cred or not verify_password(payload.password, cred.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password. Please check your credentials.",
+        )
+
+    token = create_access_token(user)
+    return AuthSessionResponse(user=user.to_dict(), token=token)
+
+
+@router.get("/me", summary="Get currently authenticated user profile")
+def get_authenticated_me(current_user: User = Depends(get_current_user)):
+    return {"user": current_user.to_dict()}
+
+
+@router.post("/google", response_model=AuthSessionResponse, summary="Authenticate or Register via Google OAuth")
 async def authenticate_google(
     payload: GoogleAuthRequest,
     db: Session = Depends(get_db)
@@ -160,13 +232,13 @@ async def authenticate_google(
             detail="Failed to persist user authentication record."
         )
 
-    # Issue application session token
-    session_token = f"landos-jwt-{user.role}-{int(time.time())}-{uuid.uuid4().hex[:10]}"
+    # Issue signed application session token
+    session_token = create_access_token(user)
 
     user_dict = user.to_dict()
     json_store_instance.write_new_record("users", "user_login", user.id, user_dict)
 
-    return GoogleAuthResponse(
+    return AuthSessionResponse(
         user=user_dict,
         token=session_token
     )

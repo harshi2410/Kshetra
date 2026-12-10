@@ -23,8 +23,11 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str = "12345"
     POSTGRES_DB: str = "landos_db"
     
-    # Google OAuth
+    # Google OAuth & Session Auth
     GOOGLE_CLIENT_ID: Optional[str] = None
+    AUTH_SECRET_KEY: Optional[str] = None
+    AUTH_TOKEN_TTL_SECONDS: int = 60 * 60 * 24 * 7  # 7 days
+    APP_ENV: str = "development"  # development | production
 
     # Optional AI / LLM Copilot settings (works out-of-the-box with built-in engine if unset)
     GEMINI_API_KEY: Optional[str] = None

@@ -32,9 +32,38 @@ export const authService = {
    * Authenticate user with email and password
    */
   login: async ({ email, password, rememberMe = true }) => {
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    let explicitRejection = null;
+
+    if (cleanEmail && password && typeof fetch !== 'undefined') {
+      for (const baseUrl of getAuthApiBaseCandidates()) {
+        try {
+          const response = await fetch(`${baseUrl}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: cleanEmail, password }),
+          });
+          if (response.ok) {
+            const data = await response.json();
+            storage.setSession(data.token, data.user, rememberMe);
+            return data;
+          }
+          if (response.status === 400 || response.status === 401 || response.status === 403) {
+            const errJson = await response.json().catch(() => ({}));
+            explicitRejection = new Error(errJson.detail || 'Invalid email or password. Please check your credentials.');
+            break;
+          }
+        } catch (err) {
+          // Backend unreachable; try next candidate or offline fallback
+        }
+      }
+      if (explicitRejection) {
+        throw explicitRejection;
+      }
+    }
+
     return new Promise((resolve, reject) => {
       setTimeout(() => {
-        const cleanEmail = email ? email.trim().toLowerCase() : '';
         const userMatch = getAllUsers().find(
           (u) => u.email.toLowerCase() === cleanEmail && u.password === password
         );
@@ -59,21 +88,49 @@ export const authService = {
    * Register a new user account
    */
   register: async ({ name, email, password, company = '', rememberMe = true }) => {
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    const cleanName = name ? name.trim() : '';
+
+    if (!cleanName) {
+      throw new Error('Full name is required.');
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Please enter a valid email address.');
+    }
+    if (!password || password.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
+    }
+
+    let explicitRejection = null;
+    if (typeof fetch !== 'undefined') {
+      for (const baseUrl of getAuthApiBaseCandidates()) {
+        try {
+          const response = await fetch(`${baseUrl}/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: cleanName, email: cleanEmail, password }),
+          });
+          if (response.ok) {
+            const data = await response.json();
+            storage.setSession(data.token, data.user, rememberMe);
+            return data;
+          }
+          if (response.status === 400 || response.status === 409) {
+            const errJson = await response.json().catch(() => ({}));
+            explicitRejection = new Error(errJson.detail || 'Registration failed.');
+            break;
+          }
+        } catch (err) {
+          // Backend unreachable; try next candidate or offline fallback
+        }
+      }
+      if (explicitRejection) {
+        throw explicitRejection;
+      }
+    }
+
     return new Promise((resolve, reject) => {
       setTimeout(() => {
-        const cleanEmail = email ? email.trim().toLowerCase() : '';
-        const cleanName = name ? name.trim() : '';
-
-        if (!cleanName) {
-          return reject(new Error('Full name is required.'));
-        }
-        if (!cleanEmail || !cleanEmail.includes('@')) {
-          return reject(new Error('Please enter a valid email address.'));
-        }
-        if (!password || password.length < 6) {
-          return reject(new Error('Password must be at least 6 characters long.'));
-        }
-
         const existing = getAllUsers().find((u) => u.email.toLowerCase() === cleanEmail);
         if (existing) {
           return reject(new Error('An account with this email address already exists. Please sign in instead.'));

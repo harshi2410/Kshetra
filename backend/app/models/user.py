@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Text, Boolean, DateTime
+from sqlalchemy import Column, String, Text, Boolean, DateTime, ForeignKey
 from sqlalchemy.sql import func
 from app.db.base import Base
 
@@ -18,6 +18,8 @@ class User(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     def to_dict(self):
+        role_norm = (self.role or 'admin').strip().lower()
+        perms = ["*"] if role_norm == "admin" else (["projects:read", "plots:read"] if role_norm in {"manager", "planner"} else [])
         return {
             "id": self.id,
             "email": self.email,
@@ -27,5 +29,15 @@ class User(Base):
             "google_id": self.google_id,
             "auth_provider": self.auth_provider,
             "email_verified": self.email_verified,
-            "permissions": ["*"]
+            "permissions": perms,
         }
+
+
+class UserCredential(Base):
+    """Stores salted password hashes for email/password accounts separately from User profile."""
+    __tablename__ = 'user_credentials'
+
+    user_id = Column(String(36), ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

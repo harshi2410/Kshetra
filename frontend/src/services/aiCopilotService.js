@@ -1,15 +1,20 @@
 import { getAuthApiBaseCandidates } from '../auth/googleAuth';
 import plotService from './plotService';
 import documentsData from '../data/documents.json';
+import storage from '../utils/storage';
 
 const LLM_CONFIG_KEY = 'kshetra_ai_llm_config';
 let cachedCopilotBase = null;
+let currentConversationId = null;
 
 async function copilotFetch(path, options = {}) {
   const candidates = getAuthApiBaseCandidates();
   const ordered = cachedCopilotBase
     ? [cachedCopilotBase, ...candidates.filter(c => c !== cachedCopilotBase)]
     : candidates;
+
+  const token = storage.getToken?.();
+  const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
 
   let lastErr = null;
   for (const base of ordered) {
@@ -20,6 +25,7 @@ async function copilotFetch(path, options = {}) {
         ...options,
         headers: {
           'Content-Type': 'application/json',
+          ...authHeader,
           ...(options.headers || {}),
         },
         signal: controller.signal,
@@ -30,9 +36,16 @@ async function copilotFetch(path, options = {}) {
         return await res.json();
       }
       const errBody = await res.json().catch(() => ({}));
-      lastErr = new Error(errBody.detail || `Request failed (${res.status})`);
+      const err = new Error(errBody.detail || `Request failed (${res.status})`);
+      if (res.status === 401 || res.status === 403) {
+        throw err;
+      }
+      lastErr = err;
     } catch (err) {
       lastErr = err;
+      if (err?.message && (err.message.includes('Authentication') || err.message.includes('Access denied') || err.message.includes('session'))) {
+        throw err;
+      }
     }
   }
   throw lastErr || new Error('AI Copilot backend unreachable');
@@ -108,27 +121,33 @@ function persistCreatedProjectLocally(createdResult) {
 }
 
 export const aiCopilotService = {
+  resetConversation() {
+    currentConversationId = null;
+  },
+
   async getStatus() {
     try {
       return await copilotFetch('/status', { method: 'GET' });
     } catch {
-      return { online: false, activeProvider: 'builtin' };
+      return { online: false, activeProvider: 'openai' };
     }
   },
 
-  async sendMessage({ message, pendingDraft = null, autoExecute = false }) {
+  async sendMessage({ message, pendingDraft = null, autoExecute = false, conversationId = null }) {
     const llmConfig = getStoredLlmConfig();
-    const clientContext = collectLiveClientContext();
     const res = await copilotFetch('/chat', {
       method: 'POST',
       body: JSON.stringify({
         message,
+        conversationId: conversationId || currentConversationId,
         pendingDraft,
         autoExecute,
-        clientContext,
         llmConfig: llmConfig?.apiKey ? llmConfig : undefined,
       }),
     });
+    if (res?.conversationId) {
+      currentConversationId = res.conversationId;
+    }
     if (res?.createdResult) {
       persistCreatedProjectLocally(res.createdResult);
     }

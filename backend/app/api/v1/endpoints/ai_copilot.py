@@ -1,5 +1,7 @@
 """
-AI Copilot Endpoints for Natural-Language Project Creation, Plot Generation, and Full ERP Queries.
+AI Copilot Endpoints for Kshetra Intelligence Agent (Phase 1).
+Enforces signed Bearer authentication (`get_current_user` -> 401 fail-closed) on `/chat`.
+Workspace-scoped authorization is enforced strictly inside every project/plot tool.
 """
 
 from typing import Any, Dict, Optional
@@ -7,17 +9,24 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.auth import (
+    AuthorizationError,
+    build_trusted_auth_context,
+    get_current_user,
+)
 from app.db.session import get_db
+from app.models.user import User
 from app.services.ai_copilot_service import ai_copilot_service_instance
 
 router = APIRouter()
 
 
 class AiCopilotChatRequest(BaseModel):
-    message: str = Field(..., description="Natural language prompt or ERP question")
-    pendingDraft: Optional[Dict[str, Any]] = Field(None, description="Current in-progress project draft if refining")
-    autoExecute: bool = Field(False, description="If true and create intent detected, immediately create project & generate plots")
-    clientContext: Optional[Dict[str, Any]] = Field(None, description="Optional live frontend CRM/plot state for unified querying")
+    message: str = Field(..., description="Natural language prompt or project/plot question")
+    conversationId: Optional[str] = Field(None, description="Conversation identifier for follow-up context")
+    pendingDraft: Optional[Dict[str, Any]] = Field(None, description="Optional in-progress project draft")
+    autoExecute: bool = Field(False, description="Optional flag for existing quick-create route")
+    clientContext: Optional[Dict[str, Any]] = Field(None, description="Deprecated in Phase 1; ignored for DB queries")
     llmConfig: Optional[Dict[str, Any]] = Field(None, description="Optional runtime LLM override {provider, apiKey}")
 
 
@@ -31,17 +40,30 @@ def get_copilot_status():
     return ai_copilot_service_instance.get_status()
 
 
-@router.post("/chat", summary="Send a natural-language message to Kshetra AI Copilot")
-def copilot_chat(payload: AiCopilotChatRequest, db: Session = Depends(get_db)):
+@router.post("/chat", summary="Send an authenticated natural-language message to Kshetra AI Agent")
+def copilot_chat(
+    payload: AiCopilotChatRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
     try:
         return ai_copilot_service_instance.handle_chat(
             db=db,
+            auth_context=auth_context,
             message=payload.message,
+            conversation_id=payload.conversationId,
             pending_draft=payload.pendingDraft,
             auto_execute=payload.autoExecute,
-            client_context=payload.clientContext,
             llm_config=payload.llmConfig,
         )
+    except AuthorizationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

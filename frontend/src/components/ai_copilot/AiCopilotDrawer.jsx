@@ -224,6 +224,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
 
   const handleClearChat = () => {
     setPendingDraft(null);
+    aiCopilotService.resetConversation();
     setMessages([
       {
         id: `welcome_${Date.now()}`,

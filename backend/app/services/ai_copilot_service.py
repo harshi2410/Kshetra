@@ -1,28 +1,31 @@
 """
-Kshetra AI Copilot Service — Unified Agent Orchestrator.
-Combines:
-1. Natural-Language Project Creation & Auto-Layout / Plot Generation
-   (runs the exact same Kshetra DB -> Boundary Lock -> UDCPR Norms -> LayoutGeneratorEngine -> ProjectPlot pipeline).
-2. Omniscient ERP Querying across Projects, Plots, Customers, Brokers, Payments, Documents & UDCPR rules.
-3. Optional Gemini / OpenAI LLM enhancement (automatically uses built-in Kshetra Domain AI if no key is configured).
+Kshetra AI Copilot Service — Phase 1 LangGraph Agent Orchestration Layer.
+
+Responsibilities:
+- Routes natural-language project & plot questions through the stateful LangGraph
+  tool-calling agent (`run_kshetra_agent`).
+- Isolates legacy project-creation helpers (`parse_and_enrich_draft`, `execute_project_creation`)
+  so existing `/parse-project` and `/create-project` routes remain backward-compatible until Phase 3.
+- Preserves the frontend Copilot response contract (`intent`, `action`, `reply`, `data`,
+  `conversationId`, `draft`, `createdResult`, `error`).
 """
 
 import json
 import logging
 import re
 from typing import Any, Dict, List, Optional
-import httpx
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.agent.graph import run_kshetra_agent
+from app.agent.llm import create_chat_model, get_llm_provider_info
+from app.agent.state import TrustedAuthContext
+from app.engine.layout_generator.layout_generator_engine import LayoutGeneratorEngine
 from app.engine.nlp_land_parser import nlp_land_parser_instance
 from app.engine.planning_norms_engine import planning_norms_engine_instance
-from app.engine.layout_generator.layout_generator_engine import LayoutGeneratorEngine
-from app.models.project import Project, GeneratedLayoutVariant, ProjectPlot
+from app.models.project import GeneratedLayoutVariant, Project, ProjectPlot
 from app.schemas.project import ProjectCreate
-from app.services.project_service import project_service_instance
 from app.services.json_store_service import json_store_instance
-from app.services.ai_erp_query_engine import erp_query_engine_instance
+from app.services.project_service import project_service_instance
 
 logger = logging.getLogger(__name__)
 
@@ -39,107 +42,20 @@ CREATE_INTENT_KEYWORDS = re.compile(
     re.I,
 )
 
-MEASUREMENT_HINTS = re.compile(
-    r"\b(\d+(?:\.\d+)?\s*(?:acres?|gunth?a|hectares?|ha\b|sq\.?\s*ft|sqft|sq\.?\s*m|sqm|bigha)|\d{2,4}\s*(?:x|×|by)\s*\d{2,4})\b",
-    re.I,
-)
-
-ERP_QUESTION_WORDS = re.compile(
-    r"\b(is\s+plot|which\s+plot|status\s+of|who\s+bought|sold|available|customer|buyer|payment|pending|"
-    r"broker|document|rera\s+doc|7/12|list\s+projects|how\s+many|revenue|summary|overview|tell\s+me\s+about|show\s+me|"
-    r"what\s+are|what\s+is|udcpr|planning\s*norms?|setback|open\s*space|amenity\s*space|rules?)\b",
-    re.I,
-)
-
 
 class AiCopilotService:
-    """Orchestrates conversational project creation and full-ERP intelligence."""
+    """Thin orchestration layer connecting FastAPI Copilot routes to the LangGraph agent."""
 
     def get_status(self) -> Dict[str, Any]:
-        has_gemini = bool((settings.GEMINI_API_KEY or "").strip())
-        has_openai = bool((settings.OPENAI_API_KEY or "").strip())
-        provider = "builtin"
-        if settings.AI_PROVIDER == "gemini" and has_gemini:
-            provider = "gemini"
-        elif settings.AI_PROVIDER == "openai" and has_openai:
-            provider = "openai"
-        elif settings.AI_PROVIDER == "auto":
-            if has_gemini:
-                provider = "gemini"
-            elif has_openai:
-                provider = "openai"
-
+        info = get_llm_provider_info()
         return {
             "online": True,
-            "activeProvider": provider,
-            "builtinEngine": "Kshetra Domain AI (NLP + Geo + UDCPR 2020 + ERP Graph)",
-            "externalLlmConfigured": has_gemini or has_openai,
+            "agentFramework": "langgraph",
+            "activeProvider": info.provider,
+            "model": info.model,
+            "externalLlmConfigured": info.configured,
+            "authRequired": True,
         }
-
-    def _try_llm_extract_project(
-        self,
-        message: str,
-        existing_draft: Optional[Dict[str, Any]] = None,
-        api_key_override: Optional[str] = None,
-        provider_override: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """
-        Optionally calls Gemini or OpenAI to extract structured project JSON from complex human prose.
-        Falls back silently to None so built-in NlpLandParser always succeeds.
-        """
-        gemini_key = (api_key_override if provider_override == "gemini" else None) or (settings.GEMINI_API_KEY or "").strip()
-        openai_key = (api_key_override if provider_override == "openai" else None) or (settings.OPENAI_API_KEY or "").strip()
-
-        if provider_override == "builtin" or (not gemini_key and not openai_key):
-            return None
-
-        system_prompt = (
-            "You are a Real Estate Land Layout ERP extractor for India (Kshetra ERP). "
-            "Extract ONLY a JSON object with any fields explicitly mentioned or strongly implied by the user: "
-            "name, developer, type (Residential|Commercial|Mixed Use|Industrial|Farm Plots), "
-            "landClassification, state, district, taluka, cityVillage, pincode, surveyNumbers (array of strings), "
-            "latitude (float), longitude (float), approvingAuthority, reraNo, grossArea (float), "
-            "areaUnit (Acres|Gunta|Hectares|Sq. Ft.), lengthFt (float), breadthFt (float), "
-            "targetPlotSqft (float), roadWidthFt (float), gardenPercentage (float), setbackFt (float), "
-            "baseRatePerSqFt (float), isCongested (bool). "
-            "Convert meters to feet (1m = 3.28084ft). Output strict JSON only."
-        )
-        user_content = f"Existing draft: {json.dumps(existing_draft or {})}\nUser message: {message}"
-
-        try:
-            if gemini_key and (provider_override in (None, "auto", "gemini")):
-                model = settings.AI_MODEL or "gemini-2.0-flash"
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}"
-                payload = {
-                    "contents": [{"role": "user", "parts": [{"text": f"{system_prompt}\n\n{user_content}"}]}],
-                    "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-                }
-                with httpx.Client(timeout=12.0) as client:
-                    resp = client.post(url, json=payload)
-                if resp.status_code == 200:
-                    text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    return json.loads(text)
-
-            if openai_key and (provider_override in (None, "auto", "openai")):
-                model = settings.AI_MODEL or "gpt-4o-mini"
-                url = "https://api.openai.com/v1/chat/completions"
-                payload = {
-                    "model": model,
-                    "temperature": 0.1,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_content},
-                    ],
-                }
-                with httpx.Client(timeout=12.0) as client:
-                    resp = client.post(url, headers={"Authorization": f"Bearer {openai_key}"}, json=payload)
-                if resp.status_code == 200:
-                    text = resp.json()["choices"][0]["message"]["content"]
-                    return json.loads(text)
-        except Exception as exc:
-            logger.warning(f"External LLM extraction skipped (falling back to built-in NLP): {exc}")
-        return None
 
     def parse_and_enrich_draft(
         self,
@@ -148,24 +64,8 @@ class AiCopilotService:
         api_key_override: Optional[str] = None,
         provider_override: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """
-        Merges optional LLM extraction + deterministic NlpLandParser + live UDCPR norms evaluation.
-        """
-        llm_fields = self._try_llm_extract_project(
-            message,
-            existing_draft=existing_draft,
-            api_key_override=api_key_override,
-            provider_override=provider_override,
-        )
-        seed_draft = dict(existing_draft or {})
-        if isinstance(llm_fields, dict):
-            for k, v in llm_fields.items():
-                if v is not None and v != "" and v != []:
-                    seed_draft[k] = v
-
-        parsed = nlp_land_parser_instance.parse_project_text(message, existing_draft=seed_draft)
-
-        # Evaluate UDCPR 2020 norms preview for the parsed parcel
+        """Preserved deterministic NLP parser + UDCPR norms preview for `/parse-project`."""
+        parsed = nlp_land_parser_instance.parse_project_text(message, existing_draft=existing_draft)
         norms = planning_norms_engine_instance.calculate_applicable_norms(
             jurisdiction_id=parsed.get("jurisdictionId", "IN_MH_PMC"),
             land_area_sqm=float(parsed.get("computedAreaSqm") or 8000.0),
@@ -180,11 +80,7 @@ class AiCopilotService:
         db: Session,
         spec: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """
-        Executes the full Kshetra project creation + boundary lock + UDCPR layout & plot generation pipeline,
-        producing the exact same DB records, JSON snapshots, variants, SVG, model, and plots as the UI wizard.
-        """
-        # 1. Normalize & validate ProjectCreate payload
+        """Preserved project creation & layout generation pipeline for `/create-project`."""
         surveys = spec.get("surveyNumbers") or ["Gut No. 101/1"]
         if isinstance(surveys, str):
             surveys = [s.strip() for s in surveys.split(",") if s.strip()]
@@ -230,7 +126,6 @@ class AiCopilotService:
         project_id = created_project["id"]
         json_store_instance.write_project_snapshot(db, project_id, event="project_created")
 
-        # 2. Confirm & lock land boundary + satellite coords (same as confirm_boundary + generate_layouts)
         length_ft = max(80.0, float(spec.get("lengthFt") or 384.0))
         breadth_ft = max(60.0, float(spec.get("breadthFt") or 284.0))
         poly_vertices = spec.get("polygonVertices")
@@ -260,15 +155,6 @@ class AiCopilotService:
         project_orm.status = "ACTIVE"
         db.commit()
 
-        json_store_instance.write_new_record("layouts", "boundary_confirmed", project_id, {
-            "projectId": project_id,
-            "polygon": poly_vertices,
-            "satelliteCoords": sat_coords,
-            "lengthFt": length_ft,
-            "breadthFt": breadth_ft,
-        })
-
-        # 3. Generate UDCPR compliant layout variants & persist ProjectPlots
         engine = LayoutGeneratorEngine()
         variants, failure_reasons = engine.generate_all_variants(
             length_ft=length_ft,
@@ -287,21 +173,21 @@ class AiCopilotService:
 
         saved_summaries: List[Dict[str, Any]] = []
         for i, v in enumerate(variants):
-            is_first = (i == 0)
-            db_variant = GeneratedLayoutVariant(
-                id=v.id,
-                project_id=project_id,
-                variant_number=v.variant_number,
-                strategy_name=v.strategy_name,
-                layout_model_json=json.dumps(v.to_layout_model()),
-                svg_content=v.to_svg(),
-                total_plots=v.total_plots,
-                total_area_sqft=v.land.total_area_sqft,
-                utilization_percent=v.utilization_percent,
-                is_selected=is_first,
+            is_first = i == 0
+            db.add(
+                GeneratedLayoutVariant(
+                    id=v.id,
+                    project_id=project_id,
+                    variant_number=v.variant_number,
+                    strategy_name=v.strategy_name,
+                    layout_model_json=json.dumps(v.to_layout_model()),
+                    svg_content=v.to_svg(),
+                    total_plots=v.total_plots,
+                    total_area_sqft=v.land.total_area_sqft,
+                    utilization_percent=v.utilization_percent,
+                    is_selected=is_first,
+                )
             )
-            db.add(db_variant)
-
             stats = v.statistics
             saved_summaries.append({
                 "id": v.id,
@@ -343,18 +229,20 @@ class AiCopilotService:
                         },
                     }
                     est_price = (p.area_sqft * base_rate) if base_rate > 0 else p.estimated_price
-                    db.add(ProjectPlot(
-                        project_id=project_id,
-                        plot_number=p.plot_number,
-                        polygon_geojson=json.dumps(geojson),
-                        calculated_area_sqft=p.area_sqft,
-                        facing_direction=p.facing,
-                        centroid_x=p.centroid.x,
-                        centroid_y=p.centroid.y,
-                        status=p.status,
-                        base_price=est_price,
-                        notes=f"{p.dimensions_display}, {p.road_name}",
-                    ))
+                    db.add(
+                        ProjectPlot(
+                            project_id=project_id,
+                            plot_number=p.plot_number,
+                            polygon_geojson=json.dumps(geojson),
+                            calculated_area_sqft=p.area_sqft,
+                            facing_direction=p.facing,
+                            centroid_x=p.centroid.x,
+                            centroid_y=p.centroid.y,
+                            status=p.status,
+                            base_price=est_price,
+                            notes=f"{p.dimensions_display}, {p.road_name}",
+                        )
+                    )
 
         db.commit()
 
@@ -365,7 +253,12 @@ class AiCopilotService:
             first_model["satelliteCoords"] = sat_coords
 
         refreshed_project = project_service_instance.get_project_by_id(db, project_id)
-        saved_plots = db.query(ProjectPlot).filter(ProjectPlot.project_id == project_id).order_by(ProjectPlot.plot_number.asc()).all()
+        saved_plots = (
+            db.query(ProjectPlot)
+            .filter(ProjectPlot.project_id == project_id)
+            .order_by(ProjectPlot.plot_number.asc())
+            .all()
+        )
         plots_response = [
             {
                 "id": p.id,
@@ -383,15 +276,7 @@ class AiCopilotService:
             for p in saved_plots
         ]
 
-        json_store_instance.write_new_record("layouts", "generated_layout", project_id, {
-            "projectId": project_id,
-            "validOptionsCount": len(saved_summaries),
-            "activeVariantId": saved_summaries[0]["id"] if saved_summaries else None,
-            "plotsCount": len(plots_response),
-            "createdVia": "AI_COPILOT",
-        })
         json_store_instance.write_project_snapshot(db, project_id, event="ai_project_and_layouts_created")
-
         return {
             "project": refreshed_project,
             "validOptionsCount": len(saved_summaries),
@@ -407,129 +292,75 @@ class AiCopilotService:
     def handle_chat(
         self,
         db: Session,
+        auth_context: TrustedAuthContext,
         message: str,
+        conversation_id: Optional[str] = None,
         pending_draft: Optional[Dict[str, Any]] = None,
         auto_execute: bool = False,
-        client_context: Optional[Dict[str, Any]] = None,
         llm_config: Optional[Dict[str, Any]] = None,
+        llm_override: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
-        Main AI Copilot turn handler.
-        Routes seamlessly between project creation/refinement, immediate execution, and full ERP Q&A.
+        Execute an authenticated Copilot chat turn.
+        All natural-language questions are processed by the stateful LangGraph agent.
+        Workspace authorization is enforced fail-closed inside every database tool.
         """
         raw = (message or "").strip()
         lower = raw.lower()
-        llm_cfg = llm_config or {}
-        api_key = llm_cfg.get("apiKey")
-        provider = llm_cfg.get("provider")
 
-        if not raw:
-            return {
-                "intent": "GENERAL_HELP",
-                "reply": (
-                    "Hello! I'm **Kshetra AI Copilot**. I can:\n"
-                    "1. **Create a complete project & generate UDCPR plots** from plain English (e.g., *\"Create a 5 acre residential project called Royal Palms in Wagholi Pune with 1200 sqft plots and 30 ft roads\"*).\n"
-                    "2. **Answer any ERP question** about your projects, plot status (sold/available), customer details, payments, brokers, or documents."
-                ),
-                "action": "NONE",
-            }
-
-        # Case 1: User confirms an active pending draft
-        if pending_draft and CONFIRM_KEYWORDS.search(lower) and not ERP_QUESTION_WORDS.search(lower):
+        if pending_draft and CONFIRM_KEYWORDS.search(lower):
             result = self.execute_project_creation(db, pending_draft)
             proj = result["project"]
-            top_var = result["variants"][0] if result["variants"] else None
-            reply = (
-                f"Created project **{proj['name']}** in **{proj['location']}** and generated **{result['validOptionsCount']}** UDCPR-compliant layout option(s)!\n"
-                + (
-                    f"• **Active Master Plan**: {top_var['strategyName']} — **{top_var['totalPlots']} plots** "
-                    f"(avg {top_var['averagePlotAreaSqft']:,.0f} sq.ft, {top_var['utilizationPercent']:.1f}% efficiency)\n"
-                    f"• **Open Space**: {top_var['totalOpenSpaceAreaSqft']:,.0f} sq.ft | **Roads**: {top_var['totalRoadAreaSqft']:,.0f} sq.ft"
-                    if top_var
-                    else "Project created; check failure reasons for layout constraints."
-                )
-            )
             return {
                 "intent": "PROJECT_CREATED",
                 "action": "PROJECT_CREATED",
-                "reply": reply,
+                "reply": f"Created project **{proj['name']}** in **{proj['location']}** with **{result['validOptionsCount']}** layout option(s).",
                 "createdResult": result,
                 "draft": None,
+                "conversationId": conversation_id,
             }
 
-        # Case 2: Determine if message is an ERP Query vs Project Creation / Refinement
-        is_erp_question = bool(ERP_QUESTION_WORDS.search(lower)) and not bool(CREATE_INTENT_KEYWORDS.search(lower))
-        is_create_intent = bool(CREATE_INTENT_KEYWORDS.search(lower)) or (
-            bool(MEASUREMENT_HINTS.search(lower)) and not is_erp_question
-        )
-        is_draft_refinement = bool(pending_draft) and not is_erp_question and (
-            bool(MEASUREMENT_HINTS.search(lower))
-            or bool(re.search(r"\b(change|update|set|rename|make|use|name|developer|survey|gut|road|rate|pincode|city|location|plot\s*size)\b", lower))
-        )
-
-        if is_create_intent or is_draft_refinement:
-            draft = self.parse_and_enrich_draft(
-                raw,
-                existing_draft=pending_draft if is_draft_refinement else None,
-                api_key_override=api_key,
-                provider_override=provider,
-            )
-
-            # Check if user asked for instant execution ("create and generate", autoExecute flag)
-            instant_words = bool(re.search(r"\b(now|immediately|directly|instant|auto\s*create|and\s+generate\s+plots?)\b", lower))
-            if auto_execute or (instant_words and "name" in draft.get("extractedFields", [])):
-                result = self.execute_project_creation(db, draft)
-                proj = result["project"]
-                top_var = result["variants"][0] if result["variants"] else None
-                reply = (
-                    f"Project **{proj['name']}** created & boundary locked at **{proj['location']}**!\n"
-                    + (
-                        f"• Generated **{result['validOptionsCount']}** UDCPR 2020 layout option(s) with **{top_var['totalPlots']} plots** "
-                        f"(avg {top_var['averagePlotAreaSqft']:,.0f} sq.ft, {top_var['utilizationPercent']:.1f}% plot efficiency).\n"
-                        f"• Click **Open Interactive Layout Map** below to view the 2D CAD & Satellite view or click any plot."
-                        if top_var
-                        else "Project created. Review layout constraints to regenerate."
-                    )
-                )
-                return {
-                    "intent": "PROJECT_CREATED",
-                    "action": "PROJECT_CREATED",
-                    "reply": reply,
-                    "createdResult": result,
-                    "draft": None,
-                }
-
-            extracted_list = ", ".join(draft.get("extractedFields") or ["smart defaults"])
-            norms = draft.get("normsPreview") or {}
-            missing_note = ""
-            if draft.get("missingSuggestions"):
-                missing_note = "\n• **Auto-filled defaults**: " + "; ".join(draft["missingSuggestions"])
-
-            reply = (
-                f"I understood your project requirements (parsed: `{extracted_list}`). Here is the structured **Kshetra Project & UDCPR Blueprint**:\n"
-                f"• **Project**: {draft['name']} ({draft['type']} · {draft['landClassification']})\n"
-                f"• **Location**: {draft['cityVillage']}, {draft['taluka']}, {draft['district']} ({draft['pincode']}) — `{draft['latitude']}, {draft['longitude']}`\n"
-                f"• **Land Size**: {draft['grossArea']} {draft['areaUnit']} (~{draft['computedAreaSqft']:,.0f} sq.ft · {draft['lengthFt']} × {draft['breadthFt']} ft)\n"
-                f"• **Planning Authority**: {draft['approvingAuthority']} (`{draft['jurisdictionId']}`) — Road {norms.get('internalRoadWidthM', 9.0)}m, Open Space {norms.get('openSpacePercentage', 10)}%\n"
-                f"• **Target Plot**: ~{draft['targetPlotSqft']:,.0f} sq.ft · Base Rate ₹{draft['baseRatePerSqFt']:,.0f}/sq.ft"
-                f"{missing_note}\n\n"
-                f"Reply to tweak any detail, or click **Create Project & Generate Plots** below!"
-            )
+        if auto_execute and CREATE_INTENT_KEYWORDS.search(lower):
+            draft = self.parse_and_enrich_draft(raw)
+            result = self.execute_project_creation(db, draft)
+            proj = result["project"]
             return {
-                "intent": "PROJECT_DRAFT",
-                "action": "PREVIEW_DRAFT",
-                "reply": reply,
-                "draft": draft,
+                "intent": "PROJECT_CREATED",
+                "action": "PROJECT_CREATED",
+                "reply": f"Project **{proj['name']}** created at **{proj['location']}**.",
+                "createdResult": result,
+                "draft": None,
+                "conversationId": conversation_id,
             }
 
-        # Case 3: Grounded ERP Query (Projects, Plots, Customers, Payments, Brokers, Documents, Norms)
-        query_res = erp_query_engine_instance.answer_query(db, raw, client_context=client_context)
+        llm_instance = llm_override
+        if llm_instance is None and llm_config and (llm_config.get("apiKey") or "").strip():
+            llm_instance = create_chat_model(
+                temperature=0.0,
+                api_key_override=llm_config.get("apiKey"),
+                model_override=llm_config.get("model"),
+            )
+
+        agent_res = run_kshetra_agent(
+            db=db,
+            auth_context=auth_context,
+            user_message=raw,
+            conversation_id=conversation_id,
+            llm=llm_instance,
+        )
+
         return {
-            "intent": query_res["intent"],
-            "action": "ERP_QUERY_RESULT",
-            "reply": query_res["reply"],
-            "data": query_res.get("data") or {},
+            "intent": agent_res.intent,
+            "action": "AGENT_RESPONSE",
+            "reply": agent_res.reply,
+            "conversationId": agent_res.conversation_id,
+            "data": {
+                "projects": agent_res.projects,
+                "plots": agent_res.plots,
+                "toolCalls": agent_res.tool_calls,
+            },
             "draft": pending_draft,
+            "error": agent_res.error,
         }
 
 
