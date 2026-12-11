@@ -7,8 +7,11 @@ Design invariants:
 - `auth_context` holds verified caller identity (user_id, email, role, permissions)
   supplied exclusively by the backend authentication layer—never editable by user prompts
   or LLM tool arguments.
+- `follow_up_context` holds bounded, non-sensitive entity references (IDs, names, ordered
+  indexes) to resolve follow-up pronouns and ordinals without storing PII or live DB sessions.
+- `project_draft` holds serialized Phase 3 draft state (never live ORM models or DB sessions).
 - Database sessions (`sqlalchemy.orm.Session`) are NEVER stored in AgentState so state remains
-  serializable for future PostgreSQL checkpointing (Phase 2 / Phase 6).
+  JSON-serializable.
 """
 
 from typing import Annotated, Any, Dict, List, Optional
@@ -33,7 +36,13 @@ class AgentState(TypedDict):
     messages: Annotated[List[AnyMessage], add_messages]
     conversation_id: str
     auth_context: Dict[str, Any]
+    follow_up_context: Dict[str, Any]
     turn_count: int
     max_iterations: int
     tool_results: List[Dict[str, Any]]
     error: Optional[str]
+    workflow_mode: str
+    active_draft_id: Optional[str]
+    project_draft: Optional[Dict[str, Any]]
+    draft_action: Optional[str]
+    requested_workspace_id: Optional[str]

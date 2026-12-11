@@ -1,6 +1,4 @@
 import { getAuthApiBaseCandidates } from '../auth/googleAuth';
-import plotService from './plotService';
-import documentsData from '../data/documents.json';
 import storage from '../utils/storage';
 
 const LLM_CONFIG_KEY = 'kshetra_ai_llm_config';
@@ -35,14 +33,17 @@ async function copilotFetch(path, options = {}) {
         cachedCopilotBase = base;
         return await res.json();
       }
+      cachedCopilotBase = base;
       const errBody = await res.json().catch(() => ({}));
       const err = new Error(errBody.detail || `Request failed (${res.status})`);
-      if (res.status === 401 || res.status === 403) {
-        throw err;
-      }
-      lastErr = err;
+      err.status = res.status;
+      err.body = errBody;
+      throw err;
     } catch (err) {
       lastErr = err;
+      if (err?.status) {
+        throw err;
+      }
       if (err?.message && (err.message.includes('Authentication') || err.message.includes('Access denied') || err.message.includes('session'))) {
         throw err;
       }
@@ -65,34 +66,6 @@ export function saveStoredLlmConfig(config) {
     localStorage.setItem(LLM_CONFIG_KEY, JSON.stringify(config || { provider: 'auto', apiKey: '' }));
   } catch {
     // ignore storage quota errors
-  }
-}
-
-function collectLiveClientContext() {
-  try {
-    const customers = plotService.getAllCustomers?.() || [];
-    const payments = plotService.getAllPayments?.() || [];
-    const brokers = plotService.getAllBrokers?.() || [];
-    let plots = [];
-    let projects = [];
-    try {
-      const rawPlots = localStorage.getItem('landos_plots_data');
-      if (rawPlots) plots = JSON.parse(rawPlots);
-    } catch {}
-    try {
-      const rawProj = localStorage.getItem('landos_projects_data');
-      if (rawProj) projects = JSON.parse(rawProj);
-    } catch {}
-    return {
-      customers,
-      payments,
-      brokers,
-      plots,
-      projects,
-      documents: documentsData || [],
-    };
-  } catch {
-    return {};
   }
 }
 
@@ -121,8 +94,19 @@ function persistCreatedProjectLocally(createdResult) {
 }
 
 export const aiCopilotService = {
+  getConversationId() {
+    return currentConversationId;
+  },
+
   resetConversation() {
+    const prevId = currentConversationId;
     currentConversationId = null;
+    if (prevId && typeof fetch !== 'undefined' && storage.getToken?.()) {
+      void copilotFetch('/reset', {
+        method: 'POST',
+        body: JSON.stringify({ conversationId: prevId }),
+      }).catch(() => {});
+    }
   },
 
   async getStatus() {
@@ -133,15 +117,15 @@ export const aiCopilotService = {
     }
   },
 
-  async sendMessage({ message, pendingDraft = null, autoExecute = false, conversationId = null }) {
+  async sendMessage({ message, conversationId = null, resetConversation = false, workspaceId = null }) {
     const llmConfig = getStoredLlmConfig();
     const res = await copilotFetch('/chat', {
       method: 'POST',
       body: JSON.stringify({
         message,
         conversationId: conversationId || currentConversationId,
-        pendingDraft,
-        autoExecute,
+        resetConversation,
+        workspaceId: workspaceId || undefined,
         llmConfig: llmConfig?.apiKey ? llmConfig : undefined,
       }),
     });
@@ -152,6 +136,60 @@ export const aiCopilotService = {
       persistCreatedProjectLocally(res.createdResult);
     }
     return res;
+  },
+
+  async startDraft({ prompt = null, fields = null, conversationId = null, workspaceId = null }) {
+    const res = await copilotFetch('/drafts', {
+      method: 'POST',
+      body: JSON.stringify({
+        prompt,
+        fields,
+        conversationId: conversationId || currentConversationId,
+        workspaceId: workspaceId || undefined,
+      }),
+    });
+    if (res?.conversation_id) {
+      currentConversationId = res.conversation_id;
+    }
+    return res;
+  },
+
+  async getDraft(draftId) {
+    return await copilotFetch(`/drafts/${encodeURIComponent(draftId)}`, {
+      method: 'GET',
+    });
+  },
+
+  async updateDraft(draftId, { draftVersion, fields }) {
+    return await copilotFetch(`/drafts/${encodeURIComponent(draftId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        draftVersion,
+        fields,
+      }),
+    });
+  },
+
+  async confirmDraft(draftId, { draftVersion, idempotencyKey = null }) {
+    const res = await copilotFetch(`/drafts/${encodeURIComponent(draftId)}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({
+        draftVersion,
+        confirm: true,
+        idempotencyKey: idempotencyKey || undefined,
+      }),
+    });
+    if (res?.project) {
+      persistCreatedProjectLocally({ project: res.project });
+    }
+    return res;
+  },
+
+  async cancelDraft(draftId, reason = null) {
+    return await copilotFetch(`/drafts/${encodeURIComponent(draftId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {}),
+    });
   },
 
   async parseProjectPrompt(message, pendingDraft = null) {

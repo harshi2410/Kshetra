@@ -47,6 +47,8 @@ def migrate_columns():
                     "setback_ft": "REAL DEFAULT 10.0",
                     "garden_percentage": "REAL DEFAULT 10.0",
                     "satellite_coords_json": "TEXT",
+                    "workspace_id": "VARCHAR(36)",
+                    "created_by": "VARCHAR(36)",
                 }
                 for col_name, col_type in project_col_defs.items():
                     if col_name not in existing_proj_cols:
@@ -113,6 +115,8 @@ def migrate_columns():
                 conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS setback_ft DOUBLE PRECISION DEFAULT 10.0;"))
                 conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS garden_percentage DOUBLE PRECISION DEFAULT 10.0;"))
                 conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS satellite_coords_json TEXT;"))
+                conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(36);"))
+                conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS created_by VARCHAR(36);"))
             except Exception as e:
                 logger.warning(f"Note on PostgreSQL column migration: {e}")
 

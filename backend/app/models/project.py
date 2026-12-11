@@ -15,6 +15,8 @@ class Project(Base):
     status = Column(String(50), nullable=False, default='DRAFT', index=True)
     description = Column(Text, nullable=True)
     generation_mode = Column(String(50), nullable=False, default='AUTO_GENERATE')
+    workspace_id = Column(String(36), ForeignKey('workspaces.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_by = Column(String(36), ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
 
     # Land generation & planning input fields
     land_length_ft = Column(Float, nullable=True)

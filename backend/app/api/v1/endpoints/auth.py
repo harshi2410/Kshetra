@@ -11,6 +11,7 @@ from app.models.user import User, UserCredential
 from app.core.config import settings
 from app.core.auth import (
     create_access_token,
+    ensure_personal_workspace_for_user,
     get_current_user,
     hash_password,
     verify_password,
@@ -77,6 +78,7 @@ def register_user(payload: EmailRegisterRequest, db: Session = Depends(get_db)):
     db.add(user)
     db.flush()
     db.add(UserCredential(user_id=user.id, password_hash=hash_password(payload.password)))
+    ensure_personal_workspace_for_user(db, user)
     db.commit()
     db.refresh(user)
 
@@ -222,6 +224,8 @@ async def authenticate_google(
                     email_verified=google_data.get("email_verified", True)
                 )
                 db.add(user)
+                db.flush()
+                ensure_personal_workspace_for_user(db, user)
                 db.commit()
                 db.refresh(user)
     except Exception as e:

@@ -51,11 +51,20 @@ class AiCopilotService:
         return {
             "online": True,
             "agentFramework": "langgraph",
+            "phase": "phase3",
             "activeProvider": info.provider,
             "model": info.model,
             "externalLlmConfigured": info.configured,
             "authRequired": True,
         }
+
+    def reset_conversation(self, auth_context: TrustedAuthContext, conversation_id: Optional[str]) -> Dict[str, Any]:
+        from app.agent.memory import conversation_store_instance
+
+        if conversation_id and conversation_id.strip():
+            conversation_store_instance.clear_thread(auth_context.user_id, conversation_id.strip())
+        new_id = conversation_store_instance.ensure_conversation_id(None)
+        return {"reset": True, "conversationId": new_id}
 
     def parse_and_enrich_draft(
         self,
@@ -299,39 +308,17 @@ class AiCopilotService:
         auto_execute: bool = False,
         llm_config: Optional[Dict[str, Any]] = None,
         llm_override: Optional[Any] = None,
+        reset_conversation: bool = False,
+        requested_workspace_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Execute an authenticated Copilot chat turn.
-        All natural-language questions are processed by the stateful LangGraph agent.
-        Workspace authorization is enforced fail-closed inside every database tool.
+        All natural-language questions and project draft interactions flow through the
+        stateful LangGraph agent (`run_kshetra_agent`).
+        Project creation NEVER executes from chat text or `auto_execute`; explicit
+        confirmation via `/drafts/{draft_id}/confirm` is mandatory.
         """
         raw = (message or "").strip()
-        lower = raw.lower()
-
-        if pending_draft and CONFIRM_KEYWORDS.search(lower):
-            result = self.execute_project_creation(db, pending_draft)
-            proj = result["project"]
-            return {
-                "intent": "PROJECT_CREATED",
-                "action": "PROJECT_CREATED",
-                "reply": f"Created project **{proj['name']}** in **{proj['location']}** with **{result['validOptionsCount']}** layout option(s).",
-                "createdResult": result,
-                "draft": None,
-                "conversationId": conversation_id,
-            }
-
-        if auto_execute and CREATE_INTENT_KEYWORDS.search(lower):
-            draft = self.parse_and_enrich_draft(raw)
-            result = self.execute_project_creation(db, draft)
-            proj = result["project"]
-            return {
-                "intent": "PROJECT_CREATED",
-                "action": "PROJECT_CREATED",
-                "reply": f"Project **{proj['name']}** created at **{proj['location']}**.",
-                "createdResult": result,
-                "draft": None,
-                "conversationId": conversation_id,
-            }
 
         llm_instance = llm_override
         if llm_instance is None and llm_config and (llm_config.get("apiKey") or "").strip():
@@ -347,19 +334,37 @@ class AiCopilotService:
             user_message=raw,
             conversation_id=conversation_id,
             llm=llm_instance,
+            reset_conversation=reset_conversation,
+            requested_workspace_id=requested_workspace_id,
         )
 
         return {
             "intent": agent_res.intent,
-            "action": "AGENT_RESPONSE",
+            "action": agent_res.action,
             "reply": agent_res.reply,
             "conversationId": agent_res.conversation_id,
+            "conversation_id": agent_res.conversation_id,
+            "sources": agent_res.sources,
+            "metrics": agent_res.metrics,
+            "warnings": agent_res.warnings,
+            "calculation_details": agent_res.calculation_details,
+            "follow_up_context": agent_res.follow_up_context,
             "data": {
                 "projects": agent_res.projects,
                 "plots": agent_res.plots,
+                "customers": agent_res.customers,
+                "bookings": agent_res.bookings,
+                "payments": agent_res.payments,
+                "brokers": agent_res.brokers,
+                "documents": agent_res.documents,
                 "toolCalls": agent_res.tool_calls,
+                "sources": agent_res.sources,
+                "metrics": agent_res.metrics,
+                "warnings": agent_res.warnings,
+                "calculationDetails": agent_res.calculation_details,
+                "followUpContext": agent_res.follow_up_context,
             },
-            "draft": pending_draft,
+            "draft": agent_res.draft,
             "error": agent_res.error,
         }
 

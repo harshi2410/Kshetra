@@ -28,13 +28,29 @@ class ProjectCrudService:
         ).filter(Project.id == project_id).first()
         return ProjectDtoFormatter.format_project_response(project) if project else None
 
-    def create_project(self, db: Session, data: ProjectCreate) -> Dict[str, Any]:
+    def create_project(
+        self,
+        db: Session,
+        data: ProjectCreate,
+        workspace_id: Optional[str] = None,
+        created_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
         try:
             project_id = str(uuid.uuid4())
             layout_uploaded = bool(data.layoutFile or data.layoutUploaded)
             status = data.status or ("LAYOUT_PENDING" if layout_uploaded else "DRAFT")
 
-            project = Project(id=project_id, name=data.name, developer_name=data.developer, project_type=data.type, land_classification=data.landClassification, status=status, description=data.description)
+            project = Project(
+                id=project_id,
+                name=data.name,
+                developer_name=data.developer,
+                project_type=data.type,
+                land_classification=data.landClassification,
+                status=status,
+                description=data.description,
+                workspace_id=workspace_id,
+                created_by=created_by,
+            )
             db.add(project)
             db.flush()
 

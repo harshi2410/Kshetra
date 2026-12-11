@@ -22,7 +22,7 @@ import logging
 import os
 import secrets
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models.project import Project
 from app.models.user import User
+from app.models.workspace import Workspace, WorkspaceMember
 from app.agent.state import TrustedAuthContext
 
 logger = logging.getLogger(__name__)
@@ -218,22 +219,103 @@ def build_trusted_auth_context(user: User) -> TrustedAuthContext:
     )
 
 
-def get_authorized_project_ids(
+WORKSPACE_ROLE_PERMISSIONS: Dict[str, Set[str]] = {
+    "owner": {"projects:read", "projects:create", "drafts:manage"},
+    "admin": {"projects:read", "projects:create", "drafts:manage"},
+    "manager": {"projects:read", "projects:create", "drafts:manage"},
+    "planner": {"projects:read", "projects:create", "drafts:manage"},
+    "viewer": {"projects:read"},
+}
+
+
+def get_member_permissions(member: WorkspaceMember) -> Set[str]:
+    """Compute effective permissions for a verified WorkspaceMember row."""
+    role_key = (member.role or "viewer").strip().lower()
+    perms = set(WORKSPACE_ROLE_PERMISSIONS.get(role_key, {"projects:read"}))
+    if member.permissions_json:
+        try:
+            extra = json.loads(member.permissions_json)
+            if isinstance(extra, list):
+                perms.update(str(p).strip() for p in extra if str(p).strip())
+        except Exception:
+            pass
+    return perms
+
+
+def ensure_personal_workspace_for_user(db: Session, user: User) -> Optional[Workspace]:
+    """
+    Create a personal workspace with 'owner' membership for newly registered non-viewer users.
+    Never grants access to existing NULL-workspace or seeded projects.
+    """
+    existing = db.query(WorkspaceMember).filter(WorkspaceMember.user_id == user.id).first()
+    if existing:
+        return db.query(Workspace).filter(Workspace.id == existing.workspace_id).first()
+
+    role_norm = (user.role or "viewer").strip().lower()
+    ws_role = "owner" if role_norm in {"owner", "admin", "manager", "planner"} else "viewer"
+    label = (user.name or (user.email.split("@")[0] if user.email else "User")).strip()
+    ws = Workspace(
+        name=f"{label}'s Workspace",
+        owner_user_id=user.id,
+    )
+    db.add(ws)
+    db.flush()
+    db.add(
+        WorkspaceMember(
+            workspace_id=ws.id,
+            user_id=user.id,
+            role=ws_role,
+        )
+    )
+    return ws
+
+
+def verify_workspace_permission(
     db: Session,
     auth_context: Optional[TrustedAuthContext],
-    project_id: Optional[str] = None,
-) -> List[str]:
-    """
-    Determine which projects `auth_context.user_id` is authorized to access via verified
-    workspace membership.
+    workspace_id: str,
+    required_permission: str = "projects:create",
+) -> WorkspaceMember:
+    """Verify user has active membership and required permission in `workspace_id`."""
+    if auth_context is None or not auth_context.user_id:
+        raise AuthorizationError("Access denied: missing authenticated context.")
 
-    Fail-Closed Behavior:
-    - Does NOT assume User.role == 'admin' has global access.
-    - Does NOT allow NULL-workspace / seeded projects by default.
-    - Inspects the actual SQLAlchemy Project model for a verified `workspace_id` relationship
-      and verified workspace membership records. Because the current schema lacks
-      `workspaces`, `workspace_members`, and `projects.workspace_id`, this always fails
-      closed by raising AuthorizationError.
+    user = db.query(User).filter(User.id == auth_context.user_id).first()
+    if not user:
+        raise AuthorizationError("Access denied: authenticated user not found in database.")
+
+    if not workspace_id or not str(workspace_id).strip():
+        raise AuthorizationError("Access denied: missing workspace identifier.")
+
+    member = (
+        db.query(WorkspaceMember)
+        .filter(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == auth_context.user_id,
+        )
+        .first()
+    )
+    if not member:
+        raise AuthorizationError(
+            "Access denied: user does not hold verified membership in the target workspace."
+        )
+
+    perms = get_member_permissions(member)
+    if required_permission not in perms and "*" not in perms:
+        raise AuthorizationError(
+            f"Access denied: workspace role '{member.role}' lacks '{required_permission}' permission."
+        )
+    return member
+
+
+def resolve_workspace_for_project_creation(
+    db: Session,
+    auth_context: Optional[TrustedAuthContext],
+    requested_workspace_id: Optional[str] = None,
+) -> str:
+    """
+    Resolve and authorize a workspace_id for project draft / creation from verified
+    database `workspace_members` records. Never trusts LLM-supplied workspace IDs.
     """
     if auth_context is None or not auth_context.user_id:
         raise AuthorizationError("Access denied: missing authenticated context.")
@@ -242,15 +324,92 @@ def get_authorized_project_ids(
     if not user:
         raise AuthorizationError("Access denied: authenticated user not found in database.")
 
-    # Verify whether the actual schema supports workspace-scoped project authorization
+    if requested_workspace_id and str(requested_workspace_id).strip():
+        member = verify_workspace_permission(
+            db,
+            auth_context,
+            str(requested_workspace_id).strip(),
+            required_permission="projects:create",
+        )
+        return member.workspace_id
+
+    memberships = (
+        db.query(WorkspaceMember)
+        .filter(WorkspaceMember.user_id == auth_context.user_id)
+        .order_by(WorkspaceMember.created_at.asc())
+        .all()
+    )
+    if not memberships:
+        raise AuthorizationError(
+            "Access denied: user has no verified membership in any workspaces. "
+            "Project creation requires an authorized workspace membership."
+        )
+
+    for m in memberships:
+        perms = get_member_permissions(m)
+        if "projects:create" in perms or "*" in perms:
+            return m.workspace_id
+
+    raise AuthorizationError(
+        "Access denied: your workspace role does not have 'projects:create' permission."
+    )
+
+
+def get_authorized_project_ids(
+    db: Session,
+    auth_context: Optional[TrustedAuthContext],
+    project_id: Optional[str] = None,
+) -> List[str]:
+    """
+    Determine which projects `auth_context.user_id` is authorized to access via verified
+    workspace membership (`workspaces` + `workspace_members` + non-null `projects.workspace_id`).
+
+    Fail-Closed Behavior:
+    - Does NOT assume User.role == 'admin' has global access.
+    - Does NOT allow NULL-workspace / seeded projects by default.
+    - Requires at least one verified `WorkspaceMember` record for `auth_context.user_id`.
+    """
+    if auth_context is None or not auth_context.user_id:
+        raise AuthorizationError("Access denied: missing authenticated context.")
+
+    user = db.query(User).filter(User.id == auth_context.user_id).first()
+    if not user:
+        raise AuthorizationError("Access denied: authenticated user not found in database.")
+
     has_workspace_fk = hasattr(Project, "workspace_id")
     if not has_workspace_fk:
         raise AuthorizationError(WORKSPACE_SCHEMA_GAP_MESSAGE)
 
-    # Even if workspace_id existed on Project, refuse NULL-workspace projects
+    memberships = (
+        db.query(WorkspaceMember)
+        .filter(WorkspaceMember.user_id == auth_context.user_id)
+        .all()
+    )
+    if not memberships:
+        raise AuthorizationError(WORKSPACE_SCHEMA_GAP_MESSAGE)
+
+    allowed_ws_ids = {
+        m.workspace_id
+        for m in memberships
+        if "projects:read" in get_member_permissions(m) or "*" in get_member_permissions(m)
+    }
+    if not allowed_ws_ids:
+        raise AuthorizationError("Access denied: no readable workspaces for this user.")
+
     if project_id:
         proj = db.query(Project).filter(Project.id == project_id).first()
         if not proj or not getattr(proj, "workspace_id", None):
             raise AuthorizationError(WORKSPACE_SCHEMA_GAP_MESSAGE)
+        if proj.workspace_id not in allowed_ws_ids:
+            raise AuthorizationError("Access denied: project belongs to an unauthorized workspace.")
+        return [proj.id]
 
-    raise AuthorizationError(WORKSPACE_SCHEMA_GAP_MESSAGE)
+    rows = (
+        db.query(Project.id)
+        .filter(
+            Project.workspace_id.isnot(None),
+            Project.workspace_id.in_(list(allowed_ws_ids)),
+        )
+        .all()
+    )
+    return [r[0] for r in rows]

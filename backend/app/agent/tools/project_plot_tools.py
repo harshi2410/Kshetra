@@ -257,7 +257,8 @@ def _resolve_authorized_project(
 def build_project_plot_tools(
     db: Session,
     auth_context: TrustedAuthContext,
-    collected_artifacts: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    collected_artifacts: Optional[Dict[str, Any]] = None,
+    db_lock: Optional[threading.RLock] = None,
 ) -> List[BaseTool]:
     """
     Build the 6 authorized read-only project & plot tools bound to the request's
@@ -266,21 +267,34 @@ def build_project_plot_tools(
     artifacts = collected_artifacts if collected_artifacts is not None else {"projects": [], "plots": []}
     artifacts.setdefault("projects", [])
     artifacts.setdefault("plots", [])
+    artifacts.setdefault("sources", [])
     # LangGraph ToolNode executes parallel tool calls on a thread pool; serialize shared Session access.
-    db_lock = threading.RLock()
+    db_lock = db_lock or threading.RLock()
 
     def _record_project(proj_dto: Dict[str, Any]) -> None:
         if not proj_dto.get("id"):
             return
         if not any(p.get("id") == proj_dto["id"] for p in artifacts["projects"]):
             artifacts["projects"].append(proj_dto)
+        if not any(s.get("type") == "project" and s.get("id") == proj_dto["id"] for s in artifacts["sources"]):
+            artifacts["sources"].append({"type": "project", "id": proj_dto["id"], "name": proj_dto.get("name")})
 
     def _record_plots(plot_dtos: List[Dict[str, Any]]) -> None:
         existing_ids = {p.get("id") for p in artifacts["plots"] if p.get("id")}
+        existing_src = {(s.get("type"), str(s.get("id") or "")) for s in artifacts["sources"]}
         for pl in plot_dtos:
             if pl.get("id") and pl["id"] not in existing_ids:
                 artifacts["plots"].append(pl)
                 existing_ids.add(pl["id"])
+            if pl.get("id") and ("plot", str(pl["id"])) not in existing_src:
+                artifacts["sources"].append({
+                    "type": "plot",
+                    "id": pl["id"],
+                    "plotNumber": pl.get("plotNumber") or pl.get("plotNo"),
+                    "projectId": pl.get("projectId"),
+                    "projectName": pl.get("projectName"),
+                })
+                existing_src.add(("plot", str(pl["id"])))
 
     def _get_status_counts_by_project(authorized_ids: Set[str]) -> Dict[str, Dict[str, int]]:
         if not authorized_ids:

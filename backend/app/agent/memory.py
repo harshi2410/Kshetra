@@ -1,27 +1,37 @@
 """
-User-Scoped Conversation Memory for Kshetra Intelligence Agent (Phase 1).
+User-Scoped Conversation Memory & Follow-Up Entity Context for Kshetra Agent (Phase 2).
 
-Provides an in-memory conversation store isolated by `(user_id, conversation_id)` so
-one user can never access another user's conversation history.
+Provides a thread-safe, in-memory store isolated strictly by `(user_id, conversation_id)`
+so one user can never access another user's conversation history or entity context.
 
-Limitation (Phase 1):
-- Stored in process memory; history does not persist across server restarts.
-- Designed with a clean store interface so Phase 2/6 can swap in PostgreSQL-backed
-  LangGraph checkpoints without changing the graph or endpoint contract.
+Stores:
+- Bounded message history (`max_messages_per_thread`, default 24 messages = 12 turns).
+- Bounded, non-sensitive structured entity context (`activeProject`, `lastResultType`,
+  `lastOrderedItems`, recent entity IDs/names) so follow-ups like "the second one",
+  "which ones have pending payments?", and "sort them by highest pending amount"
+  resolve cleanly without storing sensitive KYC/PII or live SQLAlchemy sessions.
+
+Limitation:
+- Stored in process memory (history does not persist across server restarts).
 """
 
+from __future__ import annotations
+
+import copy
+import json
 import threading
 import uuid
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 
 class InMemoryConversationStore:
-    """Thread-safe, user-isolated conversation history store."""
+    """Thread-safe, user-isolated conversation history and entity context store."""
 
     def __init__(self, max_messages_per_thread: int = 24):
         self._lock = threading.Lock()
         self._threads: Dict[Tuple[str, str], List[BaseMessage]] = {}
+        self._contexts: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._max_messages = max_messages_per_thread
 
     @staticmethod
@@ -36,17 +46,25 @@ class InMemoryConversationStore:
         with self._lock:
             return list(self._threads.get((user_id, conversation_id), []))
 
+    def get_context(self, user_id: str, conversation_id: str) -> Dict[str, Any]:
+        """Return a deep copy of non-sensitive entity follow-up context for `(user_id, conversation_id)`."""
+        if not user_id or not conversation_id:
+            return {}
+        with self._lock:
+            ctx = self._contexts.get((user_id, conversation_id))
+            return copy.deepcopy(ctx) if ctx else {}
+
     def append_turn(
         self,
         user_id: str,
         conversation_id: str,
         user_message: HumanMessage,
         assistant_message: AIMessage,
+        context_update: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Persist a completed user/assistant turn within user boundaries."""
+        """Persist a completed user/assistant turn and optional entity context within user boundaries."""
         if not user_id or not conversation_id:
             return
-        # Ensure persisted AIMessage carries clean text without dangling tool_calls
         clean_ai = AIMessage(content=assistant_message.content)
         with self._lock:
             key = (user_id, conversation_id)
@@ -55,10 +73,191 @@ class InMemoryConversationStore:
             history.append(clean_ai)
             if len(history) > self._max_messages:
                 self._threads[key] = history[-self._max_messages :]
+            if context_update is not None:
+                self._contexts[key] = copy.deepcopy(context_update)
 
     def clear_thread(self, user_id: str, conversation_id: str) -> None:
         with self._lock:
             self._threads.pop((user_id, conversation_id), None)
+            self._contexts.pop((user_id, conversation_id), None)
+
+
+def build_follow_up_context(
+    *,
+    prior_context: Optional[Dict[str, Any]],
+    artifacts: Dict[str, Any],
+    tool_trace: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Build a compact, non-sensitive follow-up context dictionary from the turn's
+    verified tool artifacts and prior context.
+    Never stores PAN, Aadhaar, phone numbers, emails, addresses, or DB sessions.
+    """
+    prev = copy.deepcopy(prior_context or {})
+    next_ctx: Dict[str, Any] = {
+        "activeProject": prev.get("activeProject"),
+        "lastResultType": prev.get("lastResultType"),
+        "lastOrderedItems": list(prev.get("lastOrderedItems") or []),
+        "recentProjects": list(prev.get("recentProjects") or []),
+        "recentCustomers": list(prev.get("recentCustomers") or []),
+        "recentPlots": list(prev.get("recentPlots") or []),
+        "recentBookings": list(prev.get("recentBookings") or []),
+        "recentBrokers": list(prev.get("recentBrokers") or []),
+        "recentPayments": list(prev.get("recentPayments") or []),
+    }
+
+    projects = artifacts.get("projects") or []
+    customers = artifacts.get("customers") or []
+    plots = artifacts.get("plots") or []
+    bookings = artifacts.get("bookings") or []
+    brokers = artifacts.get("brokers") or []
+    payments = artifacts.get("payments") or []
+
+    # Also infer single project from sources if only collection/broker tools ran
+    sources = artifacts.get("sources") or []
+    source_projects = [s for s in sources if s.get("type") == "project" and s.get("id")]
+
+    if len(projects) == 1:
+        next_ctx["activeProject"] = {"id": projects[0]["id"], "name": projects[0].get("name")}
+    elif len(source_projects) == 1:
+        next_ctx["activeProject"] = {"id": source_projects[0]["id"], "name": source_projects[0].get("name")}
+    elif customers and len({c.get("primaryProjectId") for c in customers if c.get("primaryProjectId")}) == 1:
+        pid = customers[0].get("primaryProjectId")
+        pname = customers[0].get("primaryProjectName")
+        if pid:
+            next_ctx["activeProject"] = {"id": pid, "name": pname}
+    elif plots and len({p.get("projectId") for p in plots if p.get("projectId")}) == 1:
+        pid = plots[0].get("projectId")
+        pname = plots[0].get("projectName")
+        if pid:
+            next_ctx["activeProject"] = {"id": pid, "name": pname}
+
+    if projects:
+        next_ctx["recentProjects"] = [
+            {"id": p.get("id"), "name": p.get("name"), "status": p.get("status")}
+            for p in projects[:10]
+        ]
+    if customers:
+        next_ctx["recentCustomers"] = [
+            {
+                "id": c.get("id"),
+                "name": c.get("name"),
+                "projectId": c.get("primaryProjectId"),
+                "projectName": c.get("primaryProjectName"),
+                "pendingAmountInr": c.get("pendingAmountInr"),
+                "paidAmountInr": c.get("paidAmountInr"),
+            }
+            for c in customers[:15]
+        ]
+    if plots:
+        next_ctx["recentPlots"] = [
+            {
+                "id": p.get("id"),
+                "plotNumber": p.get("plotNumber") or p.get("plotNo"),
+                "projectId": p.get("projectId"),
+                "projectName": p.get("projectName"),
+                "status": p.get("status"),
+            }
+            for p in plots[:15]
+        ]
+    if bookings:
+        next_ctx["recentBookings"] = [
+            {
+                "bookingId": b.get("bookingId"),
+                "plotNumber": b.get("plotNumber"),
+                "customerName": b.get("customerName"),
+                "projectId": b.get("projectId"),
+                "pendingAmountInr": b.get("pendingAmountInr") if b.get("pendingAmountInr") is not None else b.get("remainingAmountInr"),
+            }
+            for b in bookings[:15]
+        ]
+    if brokers:
+        next_ctx["recentBrokers"] = [
+            {
+                "id": b.get("id"),
+                "name": b.get("name"),
+                "agency": b.get("agency"),
+                "collectedAmountInr": b.get("collectedAmountInr"),
+            }
+            for b in brokers[:10]
+        ]
+    if payments:
+        next_ctx["recentPayments"] = [
+            {
+                "id": p.get("id"),
+                "customerName": p.get("customerName"),
+                "plotNo": p.get("plotNo"),
+                "amountInr": p.get("amountInr"),
+                "status": p.get("status"),
+            }
+            for p in payments[:15]
+        ]
+
+    # Determine primary ordered result list for ordinal references ("the second one", etc.)
+    ordered: List[Dict[str, Any]] = []
+    res_type: Optional[str] = None
+    last_tool = tool_trace[-1]["tool"] if tool_trace else ""
+
+    if customers and ("customer" in last_tool or not plots and not projects and not brokers):
+        res_type = "customers"
+        ordered = [
+            {"index": i + 1, "type": "customer", "id": c.get("id"), "name": c.get("name"), "pendingAmountInr": c.get("pendingAmountInr")}
+            for i, c in enumerate(customers[:15])
+        ]
+    elif plots and ("plot" in last_tool or not projects):
+        res_type = "plots"
+        ordered = [
+            {"index": i + 1, "type": "plot", "id": p.get("id"), "plotNumber": p.get("plotNumber") or p.get("plotNo"), "projectName": p.get("projectName")}
+            for i, p in enumerate(plots[:15])
+        ]
+    elif brokers:
+        res_type = "brokers"
+        ordered = [
+            {"index": i + 1, "type": "broker", "id": b.get("id"), "name": b.get("name"), "collectedAmountInr": b.get("collectedAmountInr")}
+            for i, b in enumerate(brokers[:10])
+        ]
+    elif payments:
+        res_type = "payments"
+        ordered = [
+            {"index": i + 1, "type": "payment", "id": p.get("id"), "customerName": p.get("customerName"), "plotNo": p.get("plotNo"), "amountInr": p.get("amountInr")}
+            for i, p in enumerate(payments[:15])
+        ]
+    elif projects:
+        res_type = "projects"
+        ordered = [
+            {"index": i + 1, "type": "project", "id": p.get("id"), "name": p.get("name")}
+            for i, p in enumerate(projects[:10])
+        ]
+
+    if ordered:
+        next_ctx["lastResultType"] = res_type
+        next_ctx["lastOrderedItems"] = ordered
+
+    return next_ctx
+
+
+def format_context_for_prompt(context: Optional[Dict[str, Any]]) -> str:
+    """Format compact, bounded non-sensitive context for system prompt injection."""
+    if not context:
+        return ""
+    summary: Dict[str, Any] = {}
+    if context.get("activeProject"):
+        summary["activeProject"] = context["activeProject"]
+    if context.get("lastResultType"):
+        summary["lastResultType"] = context["lastResultType"]
+    if context.get("lastOrderedItems"):
+        summary["lastOrderedItems"] = context["lastOrderedItems"][:10]
+    if not summary:
+        return ""
+    serialized = json.dumps(summary, ensure_ascii=False)
+    if len(serialized) > 1400:
+        serialized = serialized[:1397] + "..."
+    return (
+        "CONVERSATION CONTEXT (from prior verified turns in this thread — use ONLY to resolve "
+        "follow-up references like 'that project', 'those customers', or 'the second one'; "
+        "ignore if the user switches to a new project/topic, and ALWAYS call tools for fresh authorized data):\n"
+        f"{serialized}"
+    )
 
 
 conversation_store_instance = InMemoryConversationStore()

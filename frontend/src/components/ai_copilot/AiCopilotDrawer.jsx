@@ -1,17 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Sparkles, X, Send, MapPin, Building2, CheckCircle2, ArrowRight,
-  Layers, Users, CreditCard, FileText, Compass, Settings2, Trash2,
-  Loader2, Maximize2, Wand2, ShieldCheck, AlertCircle, Zap
+  Sparkles, X, Send, CheckCircle2, ArrowRight,
+  Settings2, Trash2, Loader2, AlertCircle
 } from 'lucide-react';
 import aiCopilotService, { getStoredLlmConfig, saveStoredLlmConfig } from '../../services/aiCopilotService';
 import { formatCurrency } from '../../utils/formatters';
+import ProjectDraftCard from './ProjectDraftCard';
 
 const QUICK_PROMPTS = [
   {
-    label: 'Create 4 acre Pune project',
-    prompt: 'Create a 4 acre residential plotting project called Sahyadri Greens in Wagholi, Pune by Sahyadri Infra, survey gut 142/1, 142/2, target plot 1200 sqft, 30 ft road, rate 3200/sqft',
+    label: 'Draft Nagpur project',
+    prompt: 'Create a residential project called Green Valley in Nagpur with 5 acres of land and 120 plots',
   },
   {
     label: 'List all my projects',
@@ -27,7 +27,11 @@ const QUICK_PROMPTS = [
   },
   {
     label: 'Pending payments',
-    prompt: 'Show all pending payments and due amounts',
+    prompt: 'Which customers have pending payments? Sort by highest pending amount',
+  },
+  {
+    label: 'Broker leaderboard',
+    prompt: 'Compare broker performance by actual collected amount',
   },
 ];
 
@@ -106,15 +110,15 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
       role: 'assistant',
       text:
         "Hi! I'm **Kshetra AI Copilot**.\n" +
-        "Describe your land project in plain text (area in acres/gunta/hectares/dimensions, city or lat/lng, plot size, road width) and I will parse it, evaluate UDCPR norms, lock the boundary, and **generate the complete plot layout** automatically.\n\n" +
+        "Describe a new real-estate project in plain text and I will extract a validated project draft, ask targeted questions for any missing required fields, let you edit & review the draft here, and create the real project only after you explicitly confirm.\n\n" +
         "You can also ask me anything about your **projects, plot availability/sold status, customers, payments, brokers, or documents**.",
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [creatingId, setCreatingId] = useState(null);
-  const [pendingDraft, setPendingDraft] = useState(null);
-  const [autoExecute, setAutoExecute] = useState(false);
+  const [activeDraft, setActiveDraft] = useState(null);
+  const [draftBusyAction, setDraftBusyAction] = useState(null);
+  const [draftActionError, setDraftActionError] = useState(null);
   const [statusInfo, setStatusInfo] = useState({ activeProvider: 'builtin' });
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [llmConfig, setLlmConfig] = useState(() => getStoredLlmConfig());
@@ -143,22 +147,32 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
     try {
       const res = await aiCopilotService.sendMessage({
         message: textToSend,
-        pendingDraft,
-        autoExecute,
       });
 
-      if (res?.draft !== undefined) {
-        setPendingDraft(res.draft);
+      if (res?.draft) {
+        setActiveDraft(res.draft);
+        setDraftActionError(null);
       }
+
+      const mergedData = res.data
+        ? {
+            ...res.data,
+            sources: res.data.sources || res.sources || [],
+            metrics: res.data.metrics || res.metrics || {},
+            warnings: res.data.warnings || res.warnings || [],
+            calculationDetails: res.data.calculationDetails || res.calculation_details || [],
+          }
+        : null;
 
       const botMsg = {
         id: `a_${Date.now()}`,
         role: 'assistant',
         text: res.reply || 'Done.',
         intent: res.intent,
-        draft: res.action === 'PREVIEW_DRAFT' ? res.draft : null,
+        conversationId: res.conversationId || null,
+        draft: res.draft || null,
         createdResult: res.createdResult || null,
-        data: res.data || null,
+        data: mergedData,
       };
       setMessages(prev => [...prev, botMsg]);
     } catch (err) {
@@ -176,60 +190,93 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
     }
   };
 
-  const handleCreateFromDraft = async (msgId, draft) => {
-    if (!draft || creatingId) return;
-    setCreatingId(msgId);
+  const handleSaveDraftEdits = async (draftId, draftVersion, updatedFields) => {
+    if (draftBusyAction) return;
+    setDraftBusyAction('saving');
+    setDraftActionError(null);
     try {
-      const result = await aiCopilotService.createProjectFromSpec({ spec: draft });
-      setPendingDraft(null);
-      const proj = result?.project;
-      const topVar = result?.variants?.[0];
-      setMessages(prev => [
-        ...prev,
-        {
-          id: `created_${Date.now()}`,
-          role: 'assistant',
-          text:
-            `Created **${proj?.name}** (${proj?.location}) & locked land boundary!\n` +
-            (topVar
-              ? `• Generated **${result.validOptionsCount}** UDCPR 2020 layout option(s) — Active Master Plan has **${topVar.totalPlots} plots** (${topVar.utilizationPercent?.toFixed(1)}% utilization).`
-              : 'Project created.'),
-          createdResult: result,
-        },
-      ]);
+      const updated = await aiCopilotService.updateDraft(draftId, {
+        draftVersion,
+        fields: updatedFields,
+      });
+      setActiveDraft(updated);
+      setMessages(prev =>
+        prev.map(m => (m.draft?.draft_id === draftId ? { ...m, draft: updated } : m))
+      );
     } catch (err) {
-      setMessages(prev => [
-        ...prev,
-        {
-          id: `err_${Date.now()}`,
-          role: 'assistant',
-          isError: true,
-          text: `Project creation failed: ${err.message}`,
-        },
-      ]);
+      setDraftActionError(err.message || 'Failed to save draft changes.');
     } finally {
-      setCreatingId(null);
+      setDraftBusyAction(null);
     }
   };
 
-  const handleOpenInWizard = (draft) => {
-    if (!draft) return;
+  const handleConfirmDraft = async (draftId, draftVersion) => {
+    if (draftBusyAction) return;
+    setDraftBusyAction('confirming');
+    setDraftActionError(null);
     try {
-      sessionStorage.setItem('kshetra_ai_wizard_draft', JSON.stringify(draft));
-      window.dispatchEvent(new CustomEvent('kshetra:apply-wizard-draft', { detail: draft }));
-    } catch {}
-    onClose();
-    navigate('/projects/new?step=0');
+      const res = await aiCopilotService.confirmDraft(draftId, {
+        draftVersion,
+        idempotencyKey: `ui_${draftId}_v${draftVersion}`,
+      });
+      if (res?.draft) {
+        setActiveDraft(res.draft);
+        setMessages(prev =>
+          prev.map(m => (m.draft?.draft_id === draftId ? { ...m, draft: res.draft } : m))
+        );
+      }
+      const proj = res?.project;
+      if (proj) {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `created_${Date.now()}`,
+            role: 'assistant',
+            text:
+              `Created project **${proj.name}** (${proj.location}) in your workspace` +
+              (proj.totalArea ? ` · ${proj.totalArea}.` : '.'),
+            createdResult: { project: proj },
+          },
+        ]);
+      }
+    } catch (err) {
+      setDraftActionError(err.message || 'Project confirmation failed.');
+    } finally {
+      setDraftBusyAction(null);
+    }
+  };
+
+  const handleCancelDraft = async (draftId) => {
+    if (draftBusyAction) return;
+    setDraftBusyAction('cancelling');
+    setDraftActionError(null);
+    try {
+      const cancelled = await aiCopilotService.cancelDraft(draftId, 'Cancelled by user in ASK AI drawer');
+      setActiveDraft(cancelled);
+      setMessages(prev => [
+        ...prev.map(m => (m.draft?.draft_id === draftId ? { ...m, draft: cancelled } : m)),
+        {
+          id: `cancelled_${Date.now()}`,
+          role: 'assistant',
+          text: `Project draft \`${draftId}\` has been cancelled.`,
+        },
+      ]);
+    } catch (err) {
+      setDraftActionError(err.message || 'Failed to cancel draft.');
+    } finally {
+      setDraftBusyAction(null);
+    }
   };
 
   const handleClearChat = () => {
-    setPendingDraft(null);
+    setActiveDraft(null);
+    setDraftActionError(null);
     aiCopilotService.resetConversation();
     setMessages([
       {
         id: `welcome_${Date.now()}`,
         role: 'assistant',
-        text: "Chat cleared. Describe a new land project to create & generate plots, or ask any question about your ERP!",
+        text: "Chat cleared. Describe a new project to start a draft, or ask any question about your ERP!",
       },
     ]);
   };
@@ -459,101 +506,35 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
                   {isUser ? msg.text : renderFormattedText(msg.text)}
                 </div>
 
-                {/* Project Draft Preview Card */}
+                {/* Phase 3 Editable Project Draft Card */}
                 {msg.draft && (
-                  <div style={{
-                    width: '100%',
-                    borderRadius: '10px',
-                    border: '1px solid rgba(159, 18, 57, 0.25)',
-                    background: 'var(--df-bg)',
-                    padding: '12px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--df-accent)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                        <Wand2 style={{ width: '13px', height: '13px' }} /> Ready-to-Build Project Spec
-                      </span>
-                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--df-success)' }}>
-                        UDCPR 2020 Ready
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '11.5px' }}>
-                      <div>
-                        <div style={{ color: 'var(--df-text-muted)', fontSize: '10px' }}>PROJECT & DEVELOPER</div>
-                        <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>{msg.draft.name}</div>
-                        <div style={{ color: 'var(--df-text-soft)', fontSize: '11px' }}>{msg.draft.developer}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--df-text-muted)', fontSize: '10px' }}>LOCATION & GEO</div>
-                        <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>{msg.draft.cityVillage}, {msg.draft.district}</div>
-                        <div style={{ color: 'var(--df-text-soft)', fontSize: '11px' }}>{msg.draft.latitude}, {msg.draft.longitude}</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--df-text-muted)', fontSize: '10px' }}>LAND AREA & DIMENSIONS</div>
-                        <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>{msg.draft.grossArea} {msg.draft.areaUnit}</div>
-                        <div style={{ color: 'var(--df-text-soft)', fontSize: '11px' }}>{msg.draft.lengthFt} × {msg.draft.breadthFt} ft ({Math.round(msg.draft.computedAreaSqft || 0).toLocaleString()} sq.ft)</div>
-                      </div>
-                      <div>
-                        <div style={{ color: 'var(--df-text-muted)', fontSize: '10px' }}>PLOTS & AUTHORITY</div>
-                        <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>~{msg.draft.targetPlotSqft} sq.ft · {msg.draft.roadWidthFt}ft road</div>
-                        <div style={{ color: 'var(--df-text-soft)', fontSize: '11px' }}>{msg.draft.approvingAuthority}</div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <button
-                        onClick={() => handleCreateFromDraft(msg.id, msg.draft)}
-                        disabled={Boolean(creatingId)}
-                        style={{
-                          flex: 1,
-                          minWidth: '180px',
-                          padding: '8px 12px',
-                          borderRadius: '7px',
-                          border: 'none',
-                          background: 'var(--df-accent)',
-                          color: '#fff',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        {creatingId === msg.id ? (
-                          <><Loader2 style={{ width: '14px', height: '14px', animation: 'spin 1s linear infinite' }} /> Generating Layout…</>
-                        ) : (
-                          <><Zap style={{ width: '14px', height: '14px' }} /> Create Project & Generate Plots</>
-                        )}
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenInWizard(msg.draft)}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '7px',
-                          border: '1px solid var(--df-border)',
-                          background: 'var(--df-card-bg)',
-                          color: 'var(--df-text)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Fill in Wizard
-                      </button>
-                    </div>
-                  </div>
+                  <ProjectDraftCard
+                    draft={msg.draft}
+                    isStale={Boolean(
+                      activeDraft &&
+                      msg.draft.draft_id === activeDraft.draft_id &&
+                      msg.draft.draft_version !== activeDraft.draft_version
+                    )}
+                    busyAction={draftBusyAction}
+                    actionError={
+                      activeDraft && msg.draft.draft_id === activeDraft.draft_id
+                        ? draftActionError
+                        : null
+                    }
+                    onSaveEdits={handleSaveDraftEdits}
+                    onConfirm={handleConfirmDraft}
+                    onCancel={handleCancelDraft}
+                  />
                 )}
 
                 {/* Created Project & Generated Layout Card */}
                 {msg.createdResult?.project && (
                   <CreatedLayoutCard
                     result={msg.createdResult}
+                    onOpenProject={() => {
+                      onClose();
+                      navigate(`/projects/${msg.createdResult.project.id}`);
+                    }}
                     onOpenLayout={() => {
                       onClose();
                       navigate(`/projects/${msg.createdResult.project.id}/layout`);
@@ -607,23 +588,9 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
           flexDirection: 'column',
           gap: '8px',
         }}>
-          <label style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '11px',
-            color: 'var(--df-text-muted)',
-            cursor: 'pointer',
-            userSelect: 'none',
-          }}>
-            <input
-              type="checkbox"
-              checked={autoExecute}
-              onChange={e => setAutoExecute(e.target.checked)}
-              style={{ accentColor: 'var(--df-accent)' }}
-            />
-            Auto-create project & generate plots immediately (skip preview confirmation)
-          </label>
+          <div style={{ fontSize: '10.5px', color: 'var(--df-text-muted)' }}>
+            Projects are never created until you review &amp; explicitly click <strong>Confirm &amp; Create Project</strong>.
+          </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
             <textarea
@@ -679,7 +646,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
   );
 }
 
-function CreatedLayoutCard({ result, onOpenLayout, onOpenPlots }) {
+function CreatedLayoutCard({ result, onOpenProject, onOpenLayout, onOpenPlots }) {
   const proj = result.project;
   const variants = result.variants || [];
   const activeVar = variants[0];
@@ -699,11 +666,18 @@ function CreatedLayoutCard({ result, onOpenLayout, onOpenPlots }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--df-success)', fontWeight: 800, fontSize: '11.5px' }}>
           <CheckCircle2 style={{ width: '15px', height: '15px' }} />
-          Project & Plot Layout Live
+          {variants.length > 0 ? 'Project & Plot Layout Live' : 'Project Created'}
         </div>
         <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--df-text-muted)' }}>
-          {variants.length} Variant(s)
+          {variants.length > 0 ? `${variants.length} Variant(s)` : (proj?.status || 'DRAFT')}
         </span>
+      </div>
+
+      <div style={{ fontSize: '11.5px', color: 'var(--df-text)' }}>
+        <div style={{ fontWeight: 800 }}>{proj?.name}</div>
+        <div style={{ fontSize: '11px', color: 'var(--df-text-soft)' }}>
+          {proj?.location} · {proj?.totalArea} · {proj?.developer}
+        </div>
       </div>
 
       {/* Rendered SVG Master Plan Preview */}
@@ -743,18 +717,39 @@ function CreatedLayoutCard({ result, onOpenLayout, onOpenPlots }) {
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '8px' }}>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        {onOpenProject && (
+          <button
+            onClick={onOpenProject}
+            style={{
+              flex: 1,
+              padding: '8px 12px',
+              borderRadius: '7px',
+              border: 'none',
+              background: 'var(--df-accent)',
+              color: '#fff',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            Open Project <ArrowRight style={{ width: '13px', height: '13px' }} />
+          </button>
+        )}
         <button
           onClick={onOpenLayout}
           style={{
-            flex: 1,
             padding: '8px 12px',
             borderRadius: '7px',
-            border: 'none',
-            background: 'var(--df-accent)',
-            color: '#fff',
+            border: '1px solid var(--df-border)',
+            background: 'var(--df-card-bg)',
+            color: 'var(--df-text)',
             fontSize: '12px',
-            fontWeight: 700,
+            fontWeight: 600,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
@@ -762,7 +757,7 @@ function CreatedLayoutCard({ result, onOpenLayout, onOpenPlots }) {
             gap: '6px',
           }}
         >
-          Open Interactive Layout Map <ArrowRight style={{ width: '13px', height: '13px' }} />
+          Layout Map
         </button>
         <button
           onClick={onOpenPlots}
@@ -789,8 +784,24 @@ function ErpDataCards({ data, onNavigate }) {
   const customers = data.customers || [];
   const projects = data.projects || [];
   const payments = data.payments || [];
+  const brokers = data.brokers || [];
+  const sources = data.sources || [];
+  const warnings = data.warnings || [];
+  const metrics = data.metrics || {};
+  const metricEntries = Object.entries(metrics).filter(([, v]) => v !== null && v !== undefined);
 
-  if (!plots.length && !customers.length && !projects.length && !payments.length) return null;
+  if (
+    !plots.length &&
+    !customers.length &&
+    !projects.length &&
+    !payments.length &&
+    !brokers.length &&
+    !sources.length &&
+    !warnings.length &&
+    !metricEntries.length
+  ) {
+    return null;
+  }
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -811,18 +822,20 @@ function ErpDataCards({ data, onNavigate }) {
         >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <strong style={{ color: 'var(--df-text)' }}>{pl.plotNo}</strong>
+              <strong style={{ color: 'var(--df-text)' }}>{pl.plotNo || pl.plotNumber}</strong>
               <StatusPill status={pl.status} />
               <span style={{ color: 'var(--df-text-muted)', fontSize: '10.5px' }}>{pl.projectName}</span>
             </div>
             <div style={{ color: 'var(--df-text-soft)', fontSize: '11px', marginTop: '2px' }}>
-              {pl.areaSqft} sq.ft · {pl.facing} · {pl.price ? formatCurrency(pl.price) : 'Price N/A'}
+              {(pl.areaSqft ?? pl.calculatedAreaSqFt ?? 'N/A')} sq.ft · {pl.facing || pl.facingDirection || 'N/A'} ·{' '}
+              {(pl.price ?? pl.basePrice ?? pl.basePriceInr) ? formatCurrency(pl.price ?? pl.basePrice ?? pl.basePriceInr) : 'Price N/A'}
               {pl.customerName ? ` · Buyer: ${pl.customerName}` : ''}
+              {pl.pendingAmountInr > 0 ? ` · Pending: ${formatCurrency(pl.pendingAmountInr)}` : ''}
             </div>
           </div>
           {pl.projectId && (
             <button
-              onClick={() => onNavigate(`/projects/${pl.projectId}/layout?plot=${encodeURIComponent(pl.plotNo)}`)}
+              onClick={() => onNavigate(`/projects/${pl.projectId}/layout?plot=${encodeURIComponent(pl.plotNo || pl.plotNumber)}`)}
               style={{
                 padding: '4px 8px',
                 borderRadius: '6px',
@@ -841,7 +854,7 @@ function ErpDataCards({ data, onNavigate }) {
         </div>
       ))}
 
-      {customers.slice(0, 3).map((c, idx) => (
+      {customers.slice(0, 4).map((c, idx) => (
         <div
           key={c.id || idx}
           style={{
@@ -858,10 +871,16 @@ function ErpDataCards({ data, onNavigate }) {
         >
           <div>
             <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>
-              {c.name} <span style={{ fontWeight: 500, color: 'var(--df-text-muted)' }}>· {c.city || 'Pune'}</span>
+              {c.name}{' '}
+              <span style={{ fontWeight: 500, color: 'var(--df-text-muted)' }}>
+                · {c.primaryProjectName || c.city || 'Customer'}
+              </span>
             </div>
             <div style={{ fontSize: '11px', color: 'var(--df-text-soft)' }}>
-              {c.phone || 'No phone'} · Plots: {(c.assignedPlots || []).join(', ') || 'None'} · {c.paymentStatus || 'N/A'}
+              Plots: {(c.assignedPlots || []).join(', ') || 'None'}
+              {c.paidAmountInr !== undefined ? ` · Paid: ${formatCurrency(c.paidAmountInr)}` : ''}
+              {c.pendingAmountInr > 0 ? ` · Pending: ${formatCurrency(c.pendingAmountInr)}` : ''}
+              {c.paymentStatus ? ` · ${c.paymentStatus}` : ''}
             </div>
           </div>
           <button
@@ -880,6 +899,85 @@ function ErpDataCards({ data, onNavigate }) {
           >
             CRM
           </button>
+        </div>
+      ))}
+
+      {payments.slice(0, 4).map((pm, idx) => (
+        <div
+          key={pm.id || idx}
+          style={{
+            padding: '8px 10px',
+            borderRadius: '8px',
+            border: '1px solid var(--df-border)',
+            background: 'var(--df-card-bg)',
+            fontSize: '11.5px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <strong style={{ color: 'var(--df-text)' }}>
+                {formatCurrency(pm.amountInr ?? pm.amount ?? 0)}
+              </strong>
+              <StatusPill status={pm.isOverdue ? 'OVERDUE' : (pm.status || 'PENDING')} />
+              <span style={{ color: 'var(--df-text-muted)', fontSize: '10.5px' }}>
+                {pm.plotNo ? `Plot ${pm.plotNo}` : ''}
+              </span>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--df-text-soft)', marginTop: '2px' }}>
+              {pm.customerName || 'Customer'}
+              {pm.projectName ? ` · ${pm.projectName}` : ''}
+              {pm.dueDate ? ` · Due: ${pm.dueDate}` : pm.paidDate ? ` · Paid: ${pm.paidDate}` : ''}
+              {pm.receipt ? ` · ${pm.receipt}` : ''}
+            </div>
+          </div>
+          <button
+            onClick={() => onNavigate('/payments')}
+            style={{
+              padding: '4px 8px',
+              borderRadius: '6px',
+              border: '1px solid var(--df-border)',
+              background: 'var(--df-bg)',
+              color: 'var(--df-accent)',
+              fontSize: '10.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            Payments
+          </button>
+        </div>
+      ))}
+
+      {brokers.slice(0, 4).map((b, idx) => (
+        <div
+          key={b.id || idx}
+          style={{
+            padding: '8px 10px',
+            borderRadius: '8px',
+            border: '1px solid var(--df-border)',
+            background: 'var(--df-card-bg)',
+            fontSize: '11.5px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, color: 'var(--df-text)' }}>
+              {b.name} <span style={{ fontWeight: 500, color: 'var(--df-text-muted)' }}>· {b.agency || 'Partner'}</span>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--df-text-soft)' }}>
+              Collected: {formatCurrency(b.collectedAmountInr ?? 0)}
+              {b.bookingValueInr !== null && b.bookingValueInr !== undefined ? ` · Booked: ${formatCurrency(b.bookingValueInr)}` : ''}
+              {` · Deals: ${b.activeBookingsOrDealsCount ?? 0} · Rate: ${b.commissionRatePercent ?? 0}%`}
+            </div>
+          </div>
         </div>
       ))}
 
@@ -924,6 +1022,54 @@ function ErpDataCards({ data, onNavigate }) {
           </button>
         </div>
       ))}
+
+      {warnings.length > 0 && (
+        <div
+          style={{
+            padding: '7px 10px',
+            borderRadius: '8px',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            background: 'rgba(245, 158, 11, 0.08)',
+            color: 'var(--df-text-soft)',
+            fontSize: '10.5px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '6px',
+          }}
+        >
+          <AlertCircle style={{ width: '13px', height: '13px', color: '#d97706', flexShrink: 0, marginTop: '1px' }} />
+          <div>{warnings[0]}</div>
+        </div>
+      )}
+
+      {sources.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '4px',
+            alignItems: 'center',
+            paddingTop: '2px',
+          }}
+        >
+          <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--df-text-muted)' }}>Sources:</span>
+          {sources.slice(0, 6).map((s, idx) => (
+            <span
+              key={`${s.type}-${s.id}-${idx}`}
+              style={{
+                fontSize: '10px',
+                padding: '1px 6px',
+                borderRadius: '999px',
+                background: 'var(--df-card-bg)',
+                border: '1px solid var(--df-border)',
+                color: 'var(--df-text-muted)',
+              }}
+            >
+              {s.type}: {s.name || s.plotNumber || s.receipt || s.id}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

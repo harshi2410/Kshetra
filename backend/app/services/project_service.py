@@ -21,8 +21,19 @@ class ProjectService:
     def get_project_by_id(self, db: Session, project_id: str) -> Optional[Dict[str, Any]]:
         return project_crud_service_instance.get_project_by_id(db, project_id)
 
-    def create_project(self, db: Session, data: ProjectCreate) -> Dict[str, Any]:
-        return project_crud_service_instance.create_project(db, data)
+    def create_project(
+        self,
+        db: Session,
+        data: ProjectCreate,
+        workspace_id: Optional[str] = None,
+        created_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return project_crud_service_instance.create_project(
+            db,
+            data,
+            workspace_id=workspace_id,
+            created_by=created_by,
+        )
 
     def delete_project(self, db: Session, project_id: str) -> bool:
         return project_crud_service_instance.delete_project(db, project_id)
