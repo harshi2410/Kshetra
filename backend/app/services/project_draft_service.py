@@ -1308,11 +1308,26 @@ class ProjectDraftService:
                 extra={"draftId": draft.id, "draftVersion": draft_version, "createdBy": auth_context.user_id},
             )
 
+            from app.models.autonomous_layout import ApprovalAuditRecord
+
             latest = db.query(ProjectDraft).filter(ProjectDraft.id == draft_id).first()
             latest.status = DraftStatus.CREATED.value
             latest.created_project_id = project_id
             latest.created_project_snapshot_json = json.dumps(created_project, default=str)
             latest.last_error = None
+            db.add(
+                ApprovalAuditRecord(
+                    workspace_id=draft.workspace_id,
+                    project_id=project_id,
+                    user_id=auth_context.user_id,
+                    operation="PROJECT_CREATE",
+                    target_id=draft.id,
+                    target_revision=draft_version,
+                    idempotency_key=clean_idem,
+                    status="APPROVED",
+                    details_json=json.dumps({"projectName": created_project.get("name")}),
+                )
+            )
             db.commit()
             db.refresh(latest)
 

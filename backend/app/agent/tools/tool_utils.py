@@ -10,12 +10,14 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Set
 from sqlalchemy.orm import Session
 
 import app.core.auth as auth_module
 from app.agent.state import TrustedAuthContext
 from app.core.auth import AuthorizationError
+from app.core.observability import log_agent_event, sanitize_public_error
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ def init_artifact_bucket(collected_artifacts: Optional[Dict[str, Any]] = None) -
         bucket.setdefault(key, [])
     bucket.setdefault("metrics", {})
     bucket.setdefault("landPlanJob", None)
+    bucket.setdefault("generatedLayout", None)
     return bucket
 
 
@@ -94,13 +97,39 @@ def run_authorized_tool(
     Never catches ValidationError (let Pydantic surface invalid args cleanly when invoked directly)
     and fails closed on AuthorizationError or unexpected DB errors.
     """
+    t0 = time.perf_counter()
     try:
         with db_lock:
             authorized_ids = set(auth_module.get_authorized_project_ids(db, auth_context))
             result = fn(authorized_ids)
+        dur = (time.perf_counter() - t0) * 1000.0
+        err_code = result.get("error") if isinstance(result, dict) else None
+        log_agent_event(
+            stage="tool_executed",
+            status="error" if err_code else "ok",
+            tool_name=tool_name,
+            duration_ms=dur,
+            error_category=str(err_code) if err_code else None,
+        )
         return json.dumps(result, default=str)
     except AuthorizationError as exc:
+        dur = (time.perf_counter() - t0) * 1000.0
+        log_agent_event(
+            stage="tool_executed",
+            status="denied",
+            tool_name=tool_name,
+            duration_ms=dur,
+            error_category="UNAUTHORIZED",
+        )
         return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
     except Exception as exc:
+        dur = (time.perf_counter() - t0) * 1000.0
         logger.exception("Error in Phase 2 tool '%s'", tool_name)
-        return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+        log_agent_event(
+            stage="tool_executed",
+            status="error",
+            tool_name=tool_name,
+            duration_ms=dur,
+            error_category=type(exc).__name__,
+        )
+        return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})

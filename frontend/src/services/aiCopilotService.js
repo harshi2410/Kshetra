@@ -429,6 +429,97 @@ export const aiCopilotService = {
       method: 'POST',
     });
   },
+
+  // ─── Phase 5: Autonomous Layout Generation, Revisions & Approval ───
+
+  async generateAutonomousLayout({
+    projectId = null,
+    projectIdentifier = null,
+    conversationId = null,
+    landPlanJobId = null,
+    prompt = null,
+    requirements = null,
+  }) {
+    const res = await copilotFetch(
+      '/layouts/generate',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: projectId || undefined,
+          projectIdentifier: projectIdentifier || undefined,
+          conversationId: conversationId || currentConversationId || undefined,
+          landPlanJobId: landPlanJobId || undefined,
+          prompt: prompt || undefined,
+          requirements: requirements || undefined,
+        }),
+      },
+      { timeoutMs: 60000 }
+    );
+    if (res?.conversationId) {
+      currentConversationId = res.conversationId;
+    }
+    return res;
+  },
+
+  async getAutonomousLayout(layoutId, revision = null) {
+    const q = revision ? `?revision=${encodeURIComponent(revision)}` : '';
+    return await copilotFetch(`/layouts/${encodeURIComponent(layoutId)}${q}`, { method: 'GET' });
+  },
+
+  async listProjectAutonomousLayouts(projectId) {
+    return await copilotFetch(`/layouts/project/${encodeURIComponent(projectId)}`, { method: 'GET' });
+  },
+
+  async selectLayoutAlternative(layoutId, { alternativeId, revision = null }) {
+    return await copilotFetch(`/layouts/${encodeURIComponent(layoutId)}/select-alternative`, {
+      method: 'POST',
+      body: JSON.stringify({
+        alternativeId,
+        revision: revision || undefined,
+      }),
+    });
+  },
+
+  async modifyAutonomousLayout(layoutId, { prompt = null, expectedRevision = null, requirements = null }) {
+    return await copilotFetch(
+      `/layouts/${encodeURIComponent(layoutId)}/modify`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt: prompt || undefined,
+          expectedRevision: expectedRevision || undefined,
+          requirements: requirements || undefined,
+        }),
+      },
+      { timeoutMs: 60000 }
+    );
+  },
+
+  async approveAutonomousLayout(
+    layoutId,
+    { revision, alternativeId, idempotencyKey = null, syncPlotsToInventory = false }
+  ) {
+    return await copilotFetch(`/layouts/${encodeURIComponent(layoutId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({
+        revision,
+        alternativeId,
+        confirm: true,
+        idempotencyKey: idempotencyKey || undefined,
+        syncPlotsToInventory: Boolean(syncPlotsToInventory),
+      }),
+    });
+  },
+
+  async rejectAutonomousLayout(layoutId, { revision, reason = null }) {
+    return await copilotFetch(`/layouts/${encodeURIComponent(layoutId)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({
+        revision,
+        reason: reason || undefined,
+      }),
+    });
+  },
 };
 
 export default aiCopilotService;

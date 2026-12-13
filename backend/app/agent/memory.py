@@ -96,6 +96,7 @@ def build_follow_up_context(
     prev = copy.deepcopy(prior_context or {})
     next_ctx: Dict[str, Any] = {
         "activeProject": prev.get("activeProject"),
+        "activeLayoutId": prev.get("activeLayoutId"),
         "lastResultType": prev.get("lastResultType"),
         "lastOrderedItems": list(prev.get("lastOrderedItems") or []),
         "recentProjects": list(prev.get("recentProjects") or []),
@@ -105,6 +106,15 @@ def build_follow_up_context(
         "recentBrokers": list(prev.get("recentBrokers") or []),
         "recentPayments": list(prev.get("recentPayments") or []),
     }
+
+    gen_layout = artifacts.get("generatedLayout")
+    if isinstance(gen_layout, dict) and gen_layout.get("layoutId"):
+        next_ctx["activeLayoutId"] = gen_layout["layoutId"]
+        if gen_layout.get("projectId"):
+            next_ctx["activeProject"] = {
+                "id": gen_layout["projectId"],
+                "name": gen_layout.get("projectName") or (next_ctx.get("activeProject") or {}).get("name"),
+            }
 
     projects = artifacts.get("projects") or []
     customers = artifacts.get("customers") or []
@@ -243,6 +253,8 @@ def format_context_for_prompt(context: Optional[Dict[str, Any]]) -> str:
     summary: Dict[str, Any] = {}
     if context.get("activeProject"):
         summary["activeProject"] = context["activeProject"]
+    if context.get("activeLayoutId"):
+        summary["activeLayoutId"] = context["activeLayoutId"]
     if context.get("lastResultType"):
         summary["lastResultType"] = context["lastResultType"]
     if context.get("lastOrderedItems"):

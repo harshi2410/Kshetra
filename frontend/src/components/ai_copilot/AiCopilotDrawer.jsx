@@ -12,11 +12,16 @@ import aiCopilotService, {
 import { formatCurrency } from '../../utils/formatters';
 import ProjectDraftCard from './ProjectDraftCard';
 import LandPlanReviewCard from './LandPlanReviewCard';
+import LayoutGenerationCard from './LayoutGenerationCard';
 
 const QUICK_PROMPTS = [
   {
     label: 'Draft Nagpur project',
     prompt: 'Create a residential project called Green Valley in Nagpur with 5 acres of land and 120 plots',
+  },
+  {
+    label: 'Generate 2D layout',
+    prompt: 'I want to generate a residential layout for this land. Use the uploaded boundary, apply the applicable planning norms, create plots with internal roads, and show me the layout.',
   },
   {
     label: 'List all my projects',
@@ -128,6 +133,8 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
   const [draftActionError, setDraftActionError] = useState(null);
   const [landPlanBusyAction, setLandPlanBusyAction] = useState(null);
   const [landPlanError, setLandPlanError] = useState(null);
+  const [layoutBusyAction, setLayoutBusyAction] = useState(null);
+  const [layoutError, setLayoutError] = useState(null);
   const [statusInfo, setStatusInfo] = useState({ activeProvider: 'builtin' });
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [llmConfig, setLlmConfig] = useState(() => getStoredLlmConfig());
@@ -175,6 +182,10 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
         setLandPlanError(null);
       }
 
+      if (res?.generatedLayout) {
+        setLayoutError(null);
+      }
+
       const mergedData = res.data
         ? {
             ...res.data,
@@ -194,6 +205,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
         conversationId: res.conversationId || null,
         draft: res.draft || null,
         landPlanJob: res.landPlanJob || null,
+        generatedLayout: res.generatedLayout || null,
         createdResult: res.createdResult || null,
         data: mergedData,
       };
@@ -426,11 +438,118 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
     }
   };
 
+  const updateGeneratedLayoutMessage = (updatedLayout) => {
+    if (!updatedLayout?.layoutId) return;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.generatedLayout?.layoutId === updatedLayout.layoutId
+          ? { ...m, generatedLayout: updatedLayout }
+          : m
+      )
+    );
+  };
+
+  const handleSelectLayoutAlternative = async (layoutId, alternativeId, revision) => {
+    if (layoutBusyAction) return;
+    setLayoutBusyAction('selecting');
+    setLayoutError(null);
+    try {
+      const updated = await aiCopilotService.selectLayoutAlternative(layoutId, {
+        alternativeId,
+        revision,
+      });
+      updateGeneratedLayoutMessage(updated);
+    } catch (err) {
+      setLayoutError(formatCopilotErrorMessage(err));
+    } finally {
+      setLayoutBusyAction(null);
+    }
+  };
+
+  const handleModifyLayout = async (layoutId, prompt, expectedRevision) => {
+    if (layoutBusyAction) return;
+    setLayoutBusyAction('modifying');
+    setLayoutError(null);
+    try {
+      const updated = await aiCopilotService.modifyAutonomousLayout(layoutId, {
+        prompt,
+        expectedRevision,
+      });
+      updateGeneratedLayoutMessage(updated);
+    } catch (err) {
+      setLayoutError(formatCopilotErrorMessage(err));
+    } finally {
+      setLayoutBusyAction(null);
+    }
+  };
+
+  const handleInspectLayoutRevision = async (layoutId, revision) => {
+    if (layoutBusyAction) return;
+    setLayoutBusyAction('inspecting');
+    setLayoutError(null);
+    try {
+      const inspected = await aiCopilotService.getAutonomousLayout(layoutId, revision);
+      updateGeneratedLayoutMessage(inspected);
+    } catch (err) {
+      setLayoutError(formatCopilotErrorMessage(err));
+    } finally {
+      setLayoutBusyAction(null);
+    }
+  };
+
+  const handleApproveLayout = async (layoutId, revision, alternativeId, syncPlotsToInventory) => {
+    if (layoutBusyAction) return;
+    setLayoutBusyAction('approving');
+    setLayoutError(null);
+    try {
+      const res = await aiCopilotService.approveAutonomousLayout(layoutId, {
+        revision,
+        alternativeId,
+        idempotencyKey: `ui_${layoutId}_v${revision}_${alternativeId}`,
+        syncPlotsToInventory,
+      });
+      if (res?.layout) {
+        updateGeneratedLayoutMessage(res.layout);
+      }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `lyt_approved_${Date.now()}`,
+          role: 'assistant',
+          text: `Layout \`${layoutId}\` revision **v${revision}** (${alternativeId}) has been explicitly approved.` +
+            (res?.materializedPlotsCount ? ` Synced ${res.materializedPlotsCount} plots to project inventory.` : ''),
+        },
+      ]);
+    } catch (err) {
+      setLayoutError(formatCopilotErrorMessage(err));
+    } finally {
+      setLayoutBusyAction(null);
+    }
+  };
+
+  const handleRejectLayout = async (layoutId, revision) => {
+    if (layoutBusyAction) return;
+    setLayoutBusyAction('rejecting');
+    setLayoutError(null);
+    try {
+      const rejected = await aiCopilotService.rejectAutonomousLayout(layoutId, {
+        revision,
+        reason: 'Rejected by user in ASK AI drawer',
+      });
+      updateGeneratedLayoutMessage(rejected);
+    } catch (err) {
+      setLayoutError(formatCopilotErrorMessage(err));
+    } finally {
+      setLayoutBusyAction(null);
+    }
+  };
+
   const handleClearChat = () => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     setActiveDraft(null);
     setDraftActionError(null);
     setLandPlanError(null);
+    setLayoutError(null);
     aiCopilotService.resetConversation();
     setMessages([
       {
@@ -723,6 +842,20 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
                     onRetry={handleRetryLandPlan}
                     onCancel={handleCancelLandPlan}
                     onComplete={handleCompleteLandPlan}
+                  />
+                )}
+
+                {/* Phase 5 Autonomous 2D Layout Generation & Approval Card */}
+                {msg.generatedLayout && (
+                  <LayoutGenerationCard
+                    layout={msg.generatedLayout}
+                    busyAction={layoutBusyAction}
+                    actionError={layoutError}
+                    onSelectAlternative={handleSelectLayoutAlternative}
+                    onModifyLayout={handleModifyLayout}
+                    onApproveLayout={handleApproveLayout}
+                    onRejectLayout={handleRejectLayout}
+                    onInspectRevision={handleInspectLayoutRevision}
                   />
                 )}
 

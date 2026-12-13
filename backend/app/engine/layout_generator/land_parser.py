@@ -36,6 +36,19 @@ class Point:
         return {"x": round(self.x, 2), "y": round(self.y, 2)}
 
 
+def dedupe_ring_points(coords: List[Tuple[float, float]], precision: int = 2, min_dist: float = 0.01) -> List[Point]:
+    """Round exterior ring coordinates and drop consecutive zero-length duplicate vertices."""
+    pts: List[Point] = []
+    for c in coords[:-1] if len(coords) > 1 and coords[0] == coords[-1] else coords:
+        rx = round(float(c[0]), precision)
+        ry = round(float(c[1]), precision)
+        if not pts or math.hypot(rx - pts[-1].x, ry - pts[-1].y) > min_dist:
+            pts.append(Point(rx, ry))
+    if len(pts) >= 2 and math.hypot(pts[0].x - pts[-1].x, pts[0].y - pts[-1].y) <= min_dist:
+        pts.pop()
+    return pts
+
+
 class BoundingBox:
     def __init__(self, min_x: float, min_y: float, max_x: float, max_y: float):
         self.min_x = float(min_x)

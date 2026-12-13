@@ -43,9 +43,11 @@ def run_deterministic_erp_fallback(
     tools: List[BaseTool],
     collected_artifacts: Dict[str, Any],
     llm_error_reason: str,
+    follow_up_context: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
-    Attempt to answer a supported ERP query deterministically using authorized tools.
+    Attempt to answer a supported ERP or Phase 5 Layout Generation/Modification query
+    deterministically using authorized tools.
     Returns None if the query requires LLM reasoning and cannot be routed deterministically.
     """
     text = (user_message or "").strip()
@@ -54,10 +56,140 @@ def run_deterministic_erp_fallback(
 
     tool_trace: List[Dict[str, Any]] = []
     intent = "AGENT_CONVERSATION"
+    action_out = "DETERMINISTIC_FALLBACK"
     reply_lines: List[str] = []
 
+    # 0A. Phase 5 Layout Modification (follow-up or explicit layout/project reference)
+    if re.search(
+        r"\b(increase\s+(?:the\s+)?road\s*width|wider\s+(?:internal\s+)?roads?|reduce\s+(?:the\s+)?(?:number\s+of\s+)?plots?|"
+        r"fewer\s+plots?|more\s+plots?|make\s+(?:the\s+)?plots?\s+more\s+uniform|uniform\s+plots?|"
+        r"(?:allocate|more)\s+(?:space\s+for\s+)?open\s*(?:areas?|spaces?)|"
+        r"show\s+(?:me\s+)?(?:another|next|different)\s+alternative|"
+        r"regenerate\s+(?:layout\s+)?with|keep\s+(?:the\s+)?boundary\s+unchanged|"
+        r"switch\s+to\s+(?:alternative|option)\s*[abc123])\b",
+        lower,
+    ):
+        ctx = follow_up_context or {}
+        target_id = ctx.get("activeLayoutId") or (ctx.get("activeProject") or {}).get("id")
+        m_lyt = re.search(r"\b(lyt_[a-z0-9]+)\b", text, re.I)
+        if m_lyt:
+            target_id = m_lyt.group(1)
+        if not target_id:
+            proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
+            tool_trace.append(proj_tr)
+            projs = proj_res.get("projects") or []
+            matched = [p for p in projs if (p.get("name") or "").lower() in lower]
+            if len(matched) == 1:
+                target_id = matched[0]["id"]
+            elif len(projs) == 1:
+                target_id = projs[0]["id"]
+
+        if not target_id:
+            return {
+                "reply": "Please specify which project or layout ID (`lyt_...`) you would like to modify.",
+                "intent": "LAYOUT_MODIFICATION_CLARIFY",
+                "tool_trace": tool_trace,
+                "action": "LAYOUT_CLARIFY",
+            }
+
+        res, tr = _invoke_tool(
+            tools_by_name,
+            "modify_project_layout",
+            {"layout_or_project_identifier": target_id, "modification_request": text},
+        )
+        tool_trace.append(tr)
+        intent = "LAYOUT_MODIFIED"
+        if res.get("error"):
+            reply_lines.append(res.get("message") or f"Could not modify layout ({res['error']}).")
+            action_out = "LAYOUT_ERROR"
+        else:
+            rev = res.get("revision")
+            alts = res.get("alternatives") or []
+            first_alt = alts[0] if alts else {}
+            reply_lines.append(
+                f"Created layout revision **v{rev}** for **{res.get('projectName') or target_id}** "
+                f"({res.get('changeSummary') or 'updated parameters'})."
+            )
+            if first_alt:
+                reply_lines.append(
+                    f"Active option: **{first_alt.get('title')}** — {first_alt.get('plotCount')} plots, "
+                    f"utilization {first_alt.get('landUtilizationPercent')}%, validation `{first_alt.get('validationStatus')}`."
+                )
+            reply_lines.append("Review the updated 2D layout below and click **Approve Layout** when ready.")
+            action_out = "LAYOUT_GENERATED"
+
+    # 0B. Phase 5 Autonomous Layout Generation
+    elif re.search(
+        r"\b(generate\s+(?:a\s+|an\s+)?(?:[a-z\s-]{0,25}\s+)?layout|create\s+plots\s+with\s+(?:internal\s+)?roads|"
+        r"show\s+(?:me\s+)?(?:the\s+)?layout|subdivide\s+(?:this\s+|the\s+)?land)\b",
+        lower,
+    ):
+        ctx = follow_up_context or {}
+        proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
+        tool_trace.append(proj_tr)
+        projs = proj_res.get("projects") or []
+        target_proj = None
+
+        if proj_res.get("error"):
+            reply_lines.append(proj_res.get("message") or f"Authorization check failed ({proj_res['error']}).")
+            intent = "LAYOUT_ERROR"
+            action_out = "LAYOUT_ERROR"
+        else:
+            matched = [p for p in projs if (p.get("name") or "").lower() in lower]
+            if len(matched) == 1:
+                target_proj = matched[0]["id"]
+            elif ctx.get("activeProject") and (ctx["activeProject"].get("id") in {p["id"] for p in projs}):
+                target_proj = ctx["activeProject"]["id"]
+            elif len(projs) == 1:
+                target_proj = projs[0]["id"]
+
+            if not target_proj:
+                if not projs:
+                    reply_lines.append("No authorized projects were found in your workspace to generate a layout for.")
+                else:
+                    names = ", ".join(p.get("name", p["id"]) for p in projs[:6])
+                    reply_lines.append(
+                        f"Which project should I generate the layout for? Your authorized projects: {names}."
+                    )
+                intent = "LAYOUT_GENERATION_CLARIFY"
+                action_out = "LAYOUT_CLARIFY"
+            else:
+                res, tr = _invoke_tool(
+                    tools_by_name,
+                    "generate_project_layout",
+                    {"project_identifier": target_proj, "requirements_text": text},
+                )
+                tool_trace.append(tr)
+                if res.get("error"):
+                    intent = "LAYOUT_GENERATION_MISSING_INPUT" if res["error"] == "MISSING_LAND_INPUTS" else "LAYOUT_ERROR"
+                    action_out = "LAYOUT_ERROR"
+                    reply_lines.append(res.get("message") or f"Layout generation failed ({res['error']}).")
+                    for mi in res.get("missingItems") or []:
+                        reply_lines.append(f"• Missing: {mi}")
+                else:
+                    intent = "LAYOUT_GENERATED"
+                    action_out = "LAYOUT_GENERATED"
+                    alts = res.get("alternatives") or []
+                    first_alt = alts[0] if alts else {}
+                    reply_lines.append(
+                        f"Generated **{len(alts)}** candidate layout alternative(s) (revision **v{res.get('revision', 1)}**) "
+                        f"for **{res.get('projectName')}** (status: `{res.get('status')}`)."
+                    )
+                    if first_alt:
+                        reply_lines.append(
+                            f"• **{first_alt.get('title')}**: **{first_alt.get('plotCount')}** plots · "
+                            f"Utilization **{first_alt.get('landUtilizationPercent')}%** · "
+                            f"Validation: `{first_alt.get('validationStatus')}`."
+                        )
+                    if res.get("complianceBasisNote"):
+                        reply_lines.append(f"• Constraints: {res['complianceBasisNote']}")
+                    reply_lines.append(
+                        "Inspect the interactive 2D layout, metrics, and validation report below. "
+                        "Explicitly click **Approve Layout** when you are ready to approve."
+                    )
+
     # 1. Pending / Overdue payments
-    if re.search(r"\b(pending\s+payments?|overdue|unpaid|who\s+owes)\b", lower):
+    elif re.search(r"\b(pending\s+payments?|overdue|unpaid|who\s+owes)\b", lower):
         if "customer" in lower or "who" in lower:
             res, tr = _invoke_tool(tools_by_name, "get_customers_with_pending_payments", {})
         else:
@@ -235,5 +367,5 @@ def run_deterministic_erp_fallback(
         "reply": "\n".join(reply_lines),
         "intent": intent,
         "tool_trace": tool_trace,
-        "action": "DETERMINISTIC_FALLBACK",
+        "action": action_out,
     }

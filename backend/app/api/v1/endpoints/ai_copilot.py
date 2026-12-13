@@ -15,8 +15,17 @@ from app.core.auth import (
     build_trusted_auth_context,
     get_current_user,
 )
+from app.core.observability import get_correlation_id, sanitize_public_error
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.autonomous_layout import (
+    ApproveAutonomousLayoutRequest,
+    AutonomousLayoutResponse,
+    GenerateAutonomousLayoutRequest,
+    ModifyAutonomousLayoutRequest,
+    RejectAutonomousLayoutRequest,
+    SelectAlternativeRequest,
+)
 from app.schemas.land_plan import (
     LandPlanCancelRequest,
     LandPlanCorrectionsRequest,
@@ -31,6 +40,13 @@ from app.schemas.project_draft import (
     UpdateProjectDraftRequest,
 )
 from app.services.ai_copilot_service import ai_copilot_service_instance
+from app.services.autonomous_layout_service import (
+    LayoutConflictError,
+    LayoutMissingInformationError,
+    LayoutNotFoundError,
+    LayoutValidationError,
+    autonomous_layout_service_instance,
+)
 from app.services.land_plan_service import (
     LandPlanConflictError,
     LandPlanNotFoundError,
@@ -102,7 +118,7 @@ def copilot_chat(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"AI Copilot failed to process request: {str(exc)}",
+            detail=f"AI Copilot failed to process request (ref: {get_correlation_id()}): {sanitize_public_error(exc)}",
         )
 
 
@@ -472,3 +488,167 @@ def complete_land_plan_job(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except LandPlanValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+# ─────────────────── Phase 5: Autonomous Layout Generation, Revisions & Human Approval ───────────────────
+
+@router.post(
+    "/layouts/generate",
+    response_model=AutonomousLayoutResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate validated 2D land layout alternatives for an authorized project",
+)
+def generate_autonomous_layout(
+    payload: GenerateAutonomousLayoutRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.generate_layout(db, auth_context, payload)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except LayoutMissingInformationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"message": str(exc), "missingInformation": exc.missing_items},
+        )
+    except LayoutValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except LayoutConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+@router.get(
+    "/layouts/project/{project_id}",
+    response_model=List[AutonomousLayoutResponse],
+    summary="List workspace-authorized autonomous layout runs for a project",
+)
+def list_project_autonomous_layouts(
+    project_id: str,
+    limit: int = 20,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.list_layouts_for_project(db, auth_context, project_id, limit=limit)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.get(
+    "/layouts/{layout_id}",
+    response_model=AutonomousLayoutResponse,
+    summary="Retrieve an authorized autonomous layout run and optional historical revision",
+)
+def get_autonomous_layout(
+    layout_id: str,
+    revision: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.get_layout(db, auth_context, layout_id, revision=revision)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.post(
+    "/layouts/{layout_id}/select-alternative",
+    response_model=AutonomousLayoutResponse,
+    summary="Select an alternative (A/B/C) within an unapproved layout revision",
+)
+def select_autonomous_layout_alternative(
+    layout_id: str,
+    payload: SelectAlternativeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.select_alternative(db, auth_context, layout_id, payload)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except LayoutConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LayoutValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/layouts/{layout_id}/modify",
+    response_model=AutonomousLayoutResponse,
+    summary="Create a new layout revision from natural-language or parameter modifications",
+)
+def modify_autonomous_layout(
+    layout_id: str,
+    payload: ModifyAutonomousLayoutRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.modify_layout(db, auth_context, layout_id, payload)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except LayoutConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except (LayoutValidationError, LayoutMissingInformationError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/layouts/{layout_id}/approve",
+    summary="Explicitly approve a validated layout revision (requires layouts:approve & revision lock)",
+)
+def approve_autonomous_layout(
+    layout_id: str,
+    payload: ApproveAutonomousLayoutRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.approve_layout(db, auth_context, layout_id, payload)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except LayoutConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LayoutValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/layouts/{layout_id}/reject",
+    response_model=AutonomousLayoutResponse,
+    summary="Reject a candidate layout revision with audit trail",
+)
+def reject_autonomous_layout(
+    layout_id: str,
+    payload: RejectAutonomousLayoutRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return autonomous_layout_service_instance.reject_layout(db, auth_context, layout_id, payload)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LayoutNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except LayoutConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))

@@ -51,7 +51,7 @@ class AiCopilotService:
         return {
             "online": True,
             "agentFramework": "langgraph",
-            "phase": "phase4",
+            "phase": "phase6",
             "activeProvider": info.provider,
             "model": info.model,
             "externalLlmConfigured": info.configured,
@@ -376,6 +376,8 @@ class AiCopilotService:
             },
             "draft": agent_res.draft,
             "landPlanJob": agent_res.land_plan_job,
+            "generatedLayout": agent_res.generated_layout,
+            "executionId": agent_res.execution_id,
             "error": agent_res.error,
         }
 

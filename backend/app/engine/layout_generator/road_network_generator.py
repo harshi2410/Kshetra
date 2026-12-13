@@ -19,7 +19,7 @@ from shapely.geometry import (
 from shapely.ops import unary_union
 from .land_parser import (
     ParsedLand, Point, BoundingBox, EntryPoint,
-    extract_polygons, extract_largest_polygon
+    extract_polygons, extract_largest_polygon, dedupe_ring_points
 )
 
 
@@ -195,7 +195,7 @@ class RoadNetworkGenerator:
                 continue
 
             coords = list(p.exterior.coords)
-            seg_pts = [Point(c[0], c[1]) for c in coords[:-1]]
+            seg_pts = dedupe_ring_points(coords)
             if len(seg_pts) < 3:
                 continue
 

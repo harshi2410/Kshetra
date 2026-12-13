@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
+from app.core.observability import get_correlation_id, set_correlation_id
 from app.api.v1.api import api_router
 
 from contextlib import asynccontextmanager
@@ -48,12 +49,26 @@ app.add_middleware(
 # Include API v1 router
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
+
+@app.middleware("http")
+async def correlation_id_middleware(request: Request, call_next):
+    cid = set_correlation_id(request.headers.get("X-Request-ID") or request.headers.get("X-Correlation-ID"))
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = cid
+    return response
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    logger.exception(f"Unhandled error on {request.method} {request.url.path}: {exc}")
+    cid = get_correlation_id()
+    logger.exception(f"Unhandled error [{cid}] on {request.method} {request.url.path}: {type(exc).__name__}")
     return JSONResponse(
         status_code=500,
-        content={"detail": f"{type(exc).__name__}: {str(exc)}"},
+        content={
+            "detail": "An unexpected internal server error occurred.",
+            "errorCode": "INTERNAL_SERVER_ERROR",
+            "correlationId": cid,
+        },
     )
 
 @app.get("/health", tags=["Health Check"])

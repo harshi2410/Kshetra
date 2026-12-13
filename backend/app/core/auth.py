@@ -220,10 +220,37 @@ def build_trusted_auth_context(user: User) -> TrustedAuthContext:
 
 
 WORKSPACE_ROLE_PERMISSIONS: Dict[str, Set[str]] = {
-    "owner": {"projects:read", "projects:create", "drafts:manage"},
-    "admin": {"projects:read", "projects:create", "drafts:manage"},
-    "manager": {"projects:read", "projects:create", "drafts:manage"},
-    "planner": {"projects:read", "projects:create", "drafts:manage"},
+    "owner": {
+        "projects:read",
+        "projects:create",
+        "drafts:manage",
+        "land_plans:manage",
+        "layouts:generate",
+        "layouts:approve",
+    },
+    "admin": {
+        "projects:read",
+        "projects:create",
+        "drafts:manage",
+        "land_plans:manage",
+        "layouts:generate",
+        "layouts:approve",
+    },
+    "manager": {
+        "projects:read",
+        "projects:create",
+        "drafts:manage",
+        "land_plans:manage",
+        "layouts:generate",
+        "layouts:approve",
+    },
+    "planner": {
+        "projects:read",
+        "projects:create",
+        "drafts:manage",
+        "land_plans:manage",
+        "layouts:generate",
+    },
     "viewer": {"projects:read"},
 }
 

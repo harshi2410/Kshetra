@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.state import TrustedAuthContext
 from app.core.auth import AuthorizationError, get_authorized_project_ids
+from app.core.observability import sanitize_public_error
 from app.models.project import ProjectPlot
 from app.services.plot_inventory_service import plot_inventory_service_instance
 from app.services.project_crud_service import project_crud_service_instance
@@ -364,7 +365,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in list_projects tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     @tool(args_schema=GetProjectDetailsInput)
     def get_project_details(project_identifier: str) -> str:
@@ -414,7 +415,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in get_project_details tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     @tool(args_schema=GetProjectMetricsInput)
     def get_project_metrics(project_identifier: str) -> str:
@@ -477,7 +478,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in get_project_metrics tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     @tool(args_schema=ListProjectPlotsInput)
     def list_project_plots(
@@ -528,7 +529,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in list_project_plots tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     @tool(args_schema=GetPlotDetailsInput)
     def get_plot_details(project_identifier: str, plot_identifier: str) -> str:
@@ -574,7 +575,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in get_plot_details tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     @tool(args_schema=SearchAvailablePlotsInput)
     def search_available_plots(
@@ -662,7 +663,7 @@ def build_project_plot_tools(
             return json.dumps({"error": "UNAUTHORIZED", "message": str(exc)})
         except Exception as exc:
             logger.exception("Error in search_available_plots tool")
-            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": str(exc)})
+            return json.dumps({"error": "TOOL_EXECUTION_ERROR", "message": sanitize_public_error(exc)})
 
     return [
         list_projects,

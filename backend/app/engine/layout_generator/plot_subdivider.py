@@ -19,7 +19,7 @@ from shapely.geometry import (
 from shapely.ops import unary_union
 from .land_parser import (
     ParsedLand, Point, BoundingBox,
-    extract_polygons, extract_largest_polygon
+    extract_polygons, extract_largest_polygon, dedupe_ring_points
 )
 from .road_network_generator import RoadNetwork, RoadSegment
 from .amenity_placer import AmenityZone
@@ -342,7 +342,7 @@ class PlotSubdivider:
                             continue
 
                         coords = list(final_geom.exterior.coords)
-                        poly_points = [Point(round(pt[0], 2), round(pt[1], 2)) for pt in coords[:-1]]
+                        poly_points = dedupe_ring_points(coords)
                         if len(poly_points) < 3:
                             continue
 

@@ -14,7 +14,7 @@ import math
 from typing import List, Dict, Any, Optional
 from shapely.geometry import Polygon as ShapelyPolygon, box as shapely_box, Point as ShapelyPoint, MultiPolygon
 from shapely.ops import unary_union
-from .land_parser import ParsedLand, Point, BoundingBox, extract_largest_polygon
+from .land_parser import ParsedLand, Point, BoundingBox, extract_largest_polygon, dedupe_ring_points
 from .road_network_generator import RoadNetwork
 
 
@@ -255,7 +255,7 @@ class AmenityPlacer:
             return None
 
         coords = list(poly.exterior.coords)
-        points = [Point(c[0], c[1]) for c in coords[:-1]]
+        points = dedupe_ring_points(coords)
         if len(points) < 3:
             return None
 
