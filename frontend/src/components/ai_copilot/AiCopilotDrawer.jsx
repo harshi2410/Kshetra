@@ -2,12 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles, X, Send, CheckCircle2, ArrowRight,
-  Settings2, Trash2, Loader2, AlertCircle, Paperclip, Upload
+  Trash2, Loader2, AlertCircle, Paperclip, Upload
 } from 'lucide-react';
 import aiCopilotService, {
   formatCopilotErrorMessage,
-  getStoredLlmConfig,
-  saveStoredLlmConfig,
 } from '../../services/aiCopilotService';
 import { formatCurrency } from '../../utils/formatters';
 import ProjectDraftCard from './ProjectDraftCard';
@@ -132,9 +130,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
   const [landPlanError, setLandPlanError] = useState(null);
   const [layoutBusyAction, setLayoutBusyAction] = useState(null);
   const [layoutError, setLayoutError] = useState(null);
-  const [statusInfo, setStatusInfo] = useState({ activeProvider: 'builtin' });
-  const [showLlmSettings, setShowLlmSettings] = useState(false);
-  const [llmConfig, setLlmConfig] = useState(() => getStoredLlmConfig());
+  const [, setStatusInfo] = useState({ activeProvider: 'auto' });
 
   useEffect(() => {
     return () => {
@@ -594,19 +590,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.01em' }}>
-                  Kshetra AI Copilot
-                </span>
-                <span style={{
-                  fontSize: '9.5px',
-                  fontWeight: 700,
-                  padding: '2px 6px',
-                  borderRadius: '999px',
-                  background: 'rgba(255, 255, 255, 0.18)',
-                  color: '#ffffff',
-                  border: '1px solid rgba(255, 255, 255, 0.28)',
-                  textTransform: 'uppercase',
-                }}>
-                  {llmConfig?.apiKey ? llmConfig.provider : statusInfo.activeProvider || 'Domain AI'}
+                  Kshetra AI
                 </span>
               </div>
               <div style={{ fontSize: '10.5px', color: 'rgba(255, 255, 255, 0.85)' }}>
@@ -616,18 +600,6 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <button
-              onClick={() => setShowLlmSettings(v => !v)}
-              title="Optional LLM API Key Settings"
-              style={{
-                width: '28px', height: '28px', borderRadius: '6px',
-                border: '1px solid rgba(255, 255, 255, 0.25)', background: 'rgba(255, 255, 255, 0.12)',
-                color: '#ffffff', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}
-            >
-              <Settings2 style={{ width: '13px', height: '13px' }} />
-            </button>
             <button
               onClick={handleClearChat}
               title="Clear conversation"
@@ -655,57 +627,6 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
             </button>
           </div>
         </div>
-
-        {/* Optional External LLM Settings Collapsible */}
-        {showLlmSettings && (
-          <div style={{
-            padding: '12px 16px',
-            borderBottom: '1px solid var(--df-border)',
-            background: 'var(--df-bg)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--df-text)' }}>
-              Optional LLM Provider (Built-in Kshetra AI works even without a key)
-            </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <select
-                value={llmConfig.provider || 'auto'}
-                onChange={e => {
-                  const next = { ...llmConfig, provider: e.target.value };
-                  setLlmConfig(next);
-                  saveStoredLlmConfig(next);
-                }}
-                style={{
-                  height: '32px', padding: '0 8px', borderRadius: '6px',
-                  border: '1px solid var(--df-border)', background: 'var(--df-card-bg)',
-                  color: 'var(--df-text)', fontSize: '12px',
-                }}
-              >
-                <option value="auto">Auto (Built-in / Env)</option>
-                <option value="gemini">Google Gemini</option>
-                <option value="openai">OpenAI</option>
-                <option value="builtin">Built-in Kshetra AI Only</option>
-              </select>
-              <input
-                type="password"
-                placeholder="Optional Gemini / OpenAI API Key"
-                value={llmConfig.apiKey || ''}
-                onChange={e => {
-                  const next = { ...llmConfig, apiKey: e.target.value };
-                  setLlmConfig(next);
-                  saveStoredLlmConfig(next);
-                }}
-                style={{
-                  flex: 1, height: '32px', padding: '0 10px', borderRadius: '6px',
-                  border: '1px solid var(--df-border)', background: 'var(--df-card-bg)',
-                  color: 'var(--df-text)', fontSize: '12px',
-                }}
-              />
-            </div>
-          </div>
-        )}
 
         {/* Quick Prompts Ribbon */}
         <div style={{

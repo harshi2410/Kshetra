@@ -244,18 +244,22 @@ def run_deterministic_erp_fallback(
                     f"**{booked_plots}** booked, **{sold_plots}** sold)."
                 )
 
-    # 4. Plot lookup (e.g. "is plot P-01 sold", "available plots", "plot A-101")
+    # 4. Plot lookup (supports both "plot P-05" and bare tokens like "p-05 of sahyadri crest is available?")
     elif re.search(
-        r"\b(available\s+plots?|plot\s+(?!inventory\b|summary\b|details\b|list\b|status\b|count\b|price\b|info\b|size\b|area\b|metrics\b|report\b)[a-z0-9-]+|plots\s+in)\b",
+        r"\b(available\s+plots?|plots?\s+(?:are\s+|that\s+are\s+)?available|plot\s+(?!inventory\b|summary\b|details\b|list\b|status\b|count\b|price\b|info\b|size\b|area\b|metrics\b|report\b)[a-z0-9-]+|plots\s+in)\b",
         lower,
-    ):
+    ) or re.search(r"\b([a-z]{1,2}-\d{1,3}|p\d{1,3}|c\d{1,3})\b", lower):
         plot_match = re.search(
             r"\bplot\s+(?!inventory\b|summary\b|details\b|list\b|status\b|count\b|price\b|info\b|size\b|area\b|metrics\b|report\b)([a-z0-9-]+)\b",
             text,
             re.I,
-        )
-        if plot_match and "available" not in lower:
-            plot_num = plot_match.group(1)
+        ) or re.search(r"\b([a-z]{1,2}-\d{1,3}|p\d{1,3}|c\d{1,3})\b", text, re.I)
+        if plot_match and not re.search(r"\b(available\s+plots?|plots?\s+(?:are\s+|that\s+are\s+)?available)\b", lower):
+            raw_plot = plot_match.group(1).upper()
+            if re.match(r"^[PC]\d{1,3}$", raw_plot):
+                plot_num = f"{raw_plot[0]}-{raw_plot[1:].zfill(2)}"
+            else:
+                plot_num = raw_plot
             proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
             tool_trace.append(proj_tr)
             projects = proj_res.get("projects") or []
@@ -264,68 +268,86 @@ def run_deterministic_erp_fallback(
                 reply_lines.append(proj_res.get("message") or f"Plot lookup failed ({proj_res['error']}).")
             elif not projects:
                 reply_lines.append(
-                    "No authorized projects were found in your workspace to look up that plot. "
-                    "Create a project first (e.g. **Draft Nagpur project** -> Confirm & Create Project)."
+                    "No authorized projects were found in your workspace to look up that plot."
                 )
             else:
                 matched_plot = None
-                for proj in projects:
-                    if proj.get("name", "").lower() in lower or len(projects) == 1:
-                        res, tr = _invoke_tool(
-                            tools_by_name,
-                            "get_plot_details",
-                            {"project_identifier": proj["id"], "plot_identifier": plot_num},
-                        )
-                        tool_trace.append(tr)
-                        if not res.get("error"):
-                            matched_plot = res.get("plot") or {}
-                            break
-                if matched_plot is None and len(projects) > 1:
-                    for proj in projects:
-                        res, tr = _invoke_tool(
-                            tools_by_name,
-                            "get_plot_details",
-                            {"project_identifier": proj["id"], "plot_identifier": plot_num},
-                        )
-                        tool_trace.append(tr)
-                        if not res.get("error"):
-                            matched_plot = res.get("plot") or {}
-                            break
+                preferred_projs = [p for p in projects if (p.get("name") or "").lower() in lower]
+                search_order = preferred_projs + [p for p in projects if p not in preferred_projs]
+                for proj in search_order:
+                    res, tr = _invoke_tool(
+                        tools_by_name,
+                        "get_plot_details",
+                        {"project_identifier": proj["id"], "plot_identifier": plot_num},
+                    )
+                    tool_trace.append(tr)
+                    if not res.get("error"):
+                        matched_plot = res.get("plot") or {}
+                        break
                 if matched_plot:
+                    buyer_txt = ""
+                    if matched_plot.get("customerName"):
+                        buyer_txt = f" · Buyer: **{matched_plot['customerName']}**"
+                    price_val = matched_plot.get("price") or matched_plot.get("basePrice")
+                    area_val = matched_plot.get("areaSqft") or matched_plot.get("area")
+                    details_parts = []
+                    if area_val:
+                        details_parts.append(f"{int(area_val)} sq.ft")
+                    if price_val:
+                        details_parts.append(f"₹{int(float(price_val)):,}")
+                    extra = f" ({', '.join(details_parts)})" if details_parts else ""
                     reply_lines.append(
-                        f"Plot **{matched_plot.get('plotNo') or plot_num}** in **{matched_plot.get('projectName') or 'your project'}** is **{matched_plot.get('status', 'UNKNOWN')}**."
+                        f"Plot **{matched_plot.get('plotNo') or matched_plot.get('plotNumber') or plot_num}** in **{matched_plot.get('projectName') or 'your project'}** is **{matched_plot.get('status', 'UNKNOWN')}**{extra}{buyer_txt}."
                     )
                 else:
-                    reply_lines.append(f"Plot **{plot_num}** was not found in your authorized projects.")
+                    reply_lines.append(f"Plot **{plot_num}** was not found in your projects.")
         else:
-            res, tr = _invoke_tool(tools_by_name, "search_available_plots", {})
+            proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
+            tool_trace.append(proj_tr)
+            projects = proj_res.get("projects") or []
+            matched_proj = next((p for p in projects if (p.get("name") or "").lower() in lower), None)
+            avail_args = {"project_identifier": matched_proj["id"]} if matched_proj else {}
+            res, tr = _invoke_tool(tools_by_name, "search_available_plots", avail_args)
             tool_trace.append(tr)
             intent = "QUERY_PLOT"
             if res.get("error"):
                 reply_lines.append(res.get("message") or f"Plot search failed ({res['error']}).")
             else:
                 plots = res.get("plots") or []
+                scope_label = f" in **{matched_proj['name']}**" if matched_proj else " across your projects"
                 reply_lines.append(
-                    f"Found **{len(plots)}** available plot(s) across your authorized projects (deterministic lookup)."
+                    f"Found **{len(plots)}** available plot(s){scope_label}."
                 )
 
-    # 5. Customer lookup (e.g. "customer details for Rajesh Sharma", "customer Priya")
+    # 5. Customer lookup (e.g. "customer details for Aarav Deshmukh", "customers in Vindhya Meadows")
     elif re.search(r"\bcustomers?\b", lower):
+        proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
+        tool_trace.append(proj_tr)
+        projects = proj_res.get("projects") or []
+        matched_proj = next((p for p in projects if (p.get("name") or "").lower() in lower), None)
         cust_match = re.search(r"(?:customer(?:\s+details)?\s+(?:for|named|called)?\s*|about\s+)([a-zA-Z][a-zA-Z\s]{1,50})", text, re.I)
-        query_name = cust_match.group(1).strip() if cust_match else ""
-        res, tr = _invoke_tool(tools_by_name, "search_customers", {"query": query_name})
+        query_name = ""
+        if cust_match and not matched_proj:
+            cand = cust_match.group(1).strip()
+            if cand.lower() not in {"in", "of", "for", "all", "list", "show", "details"}:
+                query_name = cand
+        search_args = {"query": query_name}
+        if matched_proj:
+            search_args["project_identifier"] = matched_proj["id"]
+        res, tr = _invoke_tool(tools_by_name, "search_customers", search_args)
         tool_trace.append(tr)
         intent = "QUERY_CUSTOMER"
         if res.get("error"):
             reply_lines.append(res.get("message") or f"Customer lookup failed ({res['error']}).")
         else:
             custs = res.get("customers") or []
+            scope_label = f" in **{matched_proj['name']}**" if matched_proj else ""
             reply_lines.append(
-                f"Found **{len(custs)}** matching customer record(s) in your authorized workspace (deterministic lookup)."
+                f"Found **{len(custs)}** matching customer record(s){scope_label}."
             )
 
-    # 6. Collection summary
-    elif re.search(r"\b(collections?|collection\s+summary|compare\s+project\s+collections)\b", lower):
+    # 6. Payments / collections summary
+    elif re.search(r"\b(payments?|collections?|collection\s+summary|compare\s+project\s+collections|revenue)\b", lower):
         res, tr = _invoke_tool(tools_by_name, "compare_project_collections", {})
         tool_trace.append(tr)
         intent = "QUERY_PAYMENT"
@@ -334,7 +356,7 @@ def run_deterministic_erp_fallback(
         else:
             projects = res.get("projects") or []
             reply_lines.append(
-                f"Computed collection summary across **{len(projects)}** authorized project(s) (deterministic lookup)."
+                f"Computed payment & collection summary across **{len(projects)}** project(s)."
             )
 
     # 7. Legal / layout documents
@@ -375,16 +397,34 @@ def run_deterministic_erp_fallback(
             reply_lines.append(f"Land-plan job `{job_id}` status: **{res.get('status', 'unknown')}**.")
 
     else:
-        return None
+        # Check if user asked about a specific authorized project by name (without saying "project")
+        proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
+        projs = proj_res.get("projects") or []
+        matched_proj = next((p for p in projs if (p.get("name") or "").strip().lower() in lower), None)
+        if matched_proj:
+            tool_trace.append(proj_tr)
+            det_res, det_tr = _invoke_tool(
+                tools_by_name, "get_project_details", {"project_identifier": matched_proj["id"]}
+            )
+            tool_trace.append(det_tr)
+            intent = "QUERY_PROJECT"
+            p = det_res.get("project") or matched_proj
+            reply_lines.append(
+                f"**{p.get('name')}** ({p.get('location') or 'Location N/A'}) — "
+                f"**{p.get('totalPlots', 0)}** plots (**{p.get('availablePlots', 0)}** available, "
+                f"**{p.get('soldPlots', 0)}** sold)."
+            )
+        else:
+            return None
 
     warnings = list(collected_artifacts.get("warnings") or [])
     if "LLM_RATE_LIMIT" in (llm_error_reason or ""):
         warnings.append(
-            "External OpenAI quota/rate limit reached; handled locally using Kshetra's deterministic engine."
+            "External provider rate limit reached; answered directly using Kshetra's built-in engine."
         )
-    else:
+    elif llm_error_reason and llm_error_reason != "smart_auto_router":
         warnings.append(
-            f"Answered via deterministic Kshetra engine because external LLM is unavailable ({llm_error_reason})."
+            f"Answered via built-in Kshetra engine ({llm_error_reason})."
         )
     collected_artifacts["warnings"] = warnings
 

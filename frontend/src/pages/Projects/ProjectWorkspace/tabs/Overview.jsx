@@ -207,7 +207,9 @@ export default function Overview({ project }) {
               { label: 'Price Range', value: project.priceRange || '—' },
               { label: 'Start Date',  value: formatDate(project.startDate), icon: Calendar },
               { label: 'Completion',  value: formatDate(project.expectedCompletion) },
-              { label: 'RERA No.',    value: project.reraNo || '—' },
+              { label: 'RERA No.',    value: project.reraNo || project.locationDetails?.reraNo || '—' },
+              { label: 'Authority',   value: project.locationDetails?.approvingAuthority || '—' },
+              { label: 'Survey No.',  value: (project.locationDetails?.surveyNumbers || []).join(', ') || '—' },
               { label: 'Status',      value: project.status, pill: true },
               { label: 'Layout',      value: project.layoutUploaded ? 'Uploaded ✓' : 'Not uploaded' },
             ].map(({ label, value, icon: Icon, pill }) => (

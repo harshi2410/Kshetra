@@ -251,10 +251,6 @@ export const aiCopilotService = {
   },
 
   async sendMessage({ message, conversationId = null, resetConversation = false, workspaceId = null }) {
-    const llmConfig = getStoredLlmConfig();
-    const shouldIncludeLlmConfig = Boolean(
-      llmConfig && ((llmConfig.apiKey && llmConfig.apiKey.trim()) || llmConfig.provider === 'builtin')
-    );
     const res = await copilotFetch('/chat', {
       method: 'POST',
       body: JSON.stringify({
@@ -262,7 +258,6 @@ export const aiCopilotService = {
         conversationId: conversationId || currentConversationId,
         resetConversation,
         workspaceId: workspaceId || undefined,
-        llmConfig: shouldIncludeLlmConfig ? llmConfig : undefined,
       }),
     });
     if (res?.conversationId) {

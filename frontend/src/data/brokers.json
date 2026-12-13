@@ -1,6 +1,6 @@
 [
   {
-    "id": "brok_001",
+    "id": "brok_sc_01",
     "name": "Sahyadri Realty Advisors",
     "contactPerson": "Vikramaditya Kale",
     "email": "vikram@sahyadrirealty.in",
@@ -8,18 +8,16 @@
     "agency": "Sahyadri Realty Advisors",
     "reraId": "A52100031045",
     "commission": 2.5,
-    "totalDeals": 5,
-    "totalEarned": 455000,
-    "pendingPayout": 95000,
-    "assignedProjects": [
-      "a1b2c3d4-1111-4000-8000-000000000001",
-      "a1b2c3d4-3333-4000-8000-000000000003"
-    ],
+    "totalDeals": 3,
+    "totalEarned": 273000,
+    "pendingPayout": 40000,
+    "projectId": "a1b2c3d4-1111-4000-8000-000000000001",
+    "assignedProjects": ["a1b2c3d4-1111-4000-8000-000000000001"],
     "status": "Active",
     "createdAt": "2025-11-01T08:00:00Z"
   },
   {
-    "id": "brok_002",
+    "id": "brok_sc_02",
     "name": "Deccan Estates",
     "contactPerson": "Anjali Patwardhan",
     "email": "anjali@deccanestates.in",
@@ -27,17 +25,16 @@
     "agency": "Deccan Estates",
     "reraId": "A52100044190",
     "commission": 2.0,
-    "totalDeals": 3,
-    "totalEarned": 252000,
-    "pendingPayout": 60000,
-    "assignedProjects": [
-      "a1b2c3d4-1111-4000-8000-000000000001"
-    ],
+    "totalDeals": 2,
+    "totalEarned": 151200,
+    "pendingPayout": 32000,
+    "projectId": "a1b2c3d4-1111-4000-8000-000000000001",
+    "assignedProjects": ["a1b2c3d4-1111-4000-8000-000000000001"],
     "status": "Active",
     "createdAt": "2025-12-10T08:00:00Z"
   },
   {
-    "id": "brok_003",
+    "id": "brok_vm_01",
     "name": "Vidarbha Land Partners",
     "contactPerson": "Siddharth Deshpande",
     "email": "siddharth@vidarbhaland.in",
@@ -46,12 +43,62 @@
     "reraId": "A50500029811",
     "commission": 2.2,
     "totalDeals": 3,
-    "totalEarned": 158000,
-    "pendingPayout": 40000,
-    "assignedProjects": [
-      "a1b2c3d4-2222-4000-8000-000000000002"
-    ],
+    "totalEarned": 158730,
+    "pendingPayout": 25000,
+    "projectId": "a1b2c3d4-2222-4000-8000-000000000002",
+    "assignedProjects": ["a1b2c3d4-2222-4000-8000-000000000002"],
     "status": "Active",
     "createdAt": "2026-01-20T08:00:00Z"
+  },
+  {
+    "id": "brok_vm_02",
+    "name": "Orange City Realtors",
+    "contactPerson": "Meera Fadnavis",
+    "email": "meera@orangecityrealtors.in",
+    "phone": "+91 98232 41900",
+    "agency": "Orange City Realtors",
+    "reraId": "A50500038410",
+    "commission": 2.0,
+    "totalDeals": 1,
+    "totalEarned": 44400,
+    "pendingPayout": 15000,
+    "projectId": "a1b2c3d4-2222-4000-8000-000000000002",
+    "assignedProjects": ["a1b2c3d4-2222-4000-8000-000000000002"],
+    "status": "Active",
+    "createdAt": "2026-02-15T08:00:00Z"
+  },
+  {
+    "id": "brok_db_01",
+    "name": "Godavari Commercial Realty",
+    "contactPerson": "Nikhil Chavan",
+    "email": "nikhil@godavaricommercial.in",
+    "phone": "+91 98225 60123",
+    "agency": "Godavari Commercial Realty",
+    "reraId": "A51600041208",
+    "commission": 2.5,
+    "totalDeals": 2,
+    "totalEarned": 204000,
+    "pendingPayout": 40000,
+    "projectId": "a1b2c3d4-3333-4000-8000-000000000003",
+    "assignedProjects": ["a1b2c3d4-3333-4000-8000-000000000003"],
+    "status": "Active",
+    "createdAt": "2026-03-05T08:00:00Z"
+  },
+  {
+    "id": "brok_db_02",
+    "name": "Nashik Infra Advisors",
+    "contactPerson": "Pallavi Sonawane",
+    "email": "pallavi@nashikinfra.in",
+    "phone": "+91 97641 22890",
+    "agency": "Nashik Infra Advisors",
+    "reraId": "A51600049015",
+    "commission": 2.0,
+    "totalDeals": 2,
+    "totalEarned": 204000,
+    "pendingPayout": 35000,
+    "projectId": "a1b2c3d4-3333-4000-8000-000000000003",
+    "assignedProjects": ["a1b2c3d4-3333-4000-8000-000000000003"],
+    "status": "Active",
+    "createdAt": "2026-03-15T08:00:00Z"
   }
 ]

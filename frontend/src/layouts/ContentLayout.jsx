@@ -12,28 +12,45 @@ import useAuth from '../auth/useAuth';
 import projectService from '../services/projectService';
 import AiCopilotDrawer from '../components/ai_copilot/AiCopilotDrawer';
 
-/* ─── Global Nav structure ─── */
+  /* ─── Global Nav structure ─── */
 const GLOBAL_NAV_SECTIONS = [
   {
-    heading: 'Management',
+    heading: 'Workspace',
     items: [
-      { name: 'Overview',   path: '/dashboard',  icon: LayoutDashboard },
-      { name: 'Projects',   path: '/projects',   icon: Map },
+      { name: 'Dashboard',  path: '/dashboard',  icon: LayoutDashboard },
+      { name: 'Projects',   path: '/projects',   exact: true, icon: Map },
       { name: 'Customers',  path: '/customers',  icon: Users },
       { name: 'Payments',   path: '/payments',   icon: CreditCard },
       { name: 'Documents',  path: '/documents',  icon: Files },
-    ],
-  },
-  {
-    heading: 'Analytics',
-    items: [
       { name: 'Analytics',  path: '/analytics',  icon: BarChart3 },
+      { name: 'Settings',   path: '/settings',   icon: Settings },
+    ],
+  },
+];
+
+const getProjectNavSections = (projectId) => [
+  {
+    heading: 'Management',
+    items: [
+      { name: 'Overview',   path: `/projects/${projectId}`,           exact: true, icon: LayoutGrid },
+      { name: 'Layout Map', path: `/projects/${projectId}/layout`,    icon: Map },
+      { name: 'Plots',      path: `/projects/${projectId}/plots`,     icon: TableProperties },
     ],
   },
   {
-    heading: 'System',
+    heading: 'Records',
     items: [
-      { name: 'Settings',   path: '/settings',   icon: Settings },
+      { name: 'Customers',  path: `/projects/${projectId}/customers`, icon: Users },
+      { name: 'Brokers',    path: `/projects/${projectId}/brokers`,   icon: Award },
+      { name: 'Payments',   path: `/projects/${projectId}/payments`,  icon: CreditCard },
+      { name: 'Documents',  path: `/projects/${projectId}/documents`, icon: FileText },
+    ],
+  },
+  {
+    heading: 'Insights',
+    items: [
+      { name: 'Analytics',  path: `/projects/${projectId}/analytics`, icon: PieChart },
+      { name: 'Settings',   path: `/projects/${projectId}/settings`,  icon: Settings },
     ],
   },
 ];
@@ -115,112 +132,172 @@ export default function ContentLayout() {
     ? `Create Project: ${stepTitles[queryStep] || 'Identity & Type'}`
     : currentProjectId
     ? (activeProject?.name || 'Project Workspace')
-    : (ALL_ITEMS.find(i => location.pathname.startsWith(i.path))?.name || 'Overview');
-
-  /* ─── Project Navigation Sections ─── */
-  const PROJECT_NAV_SECTIONS = currentProjectId ? [
-    {
-      heading: 'Management',
-      items: [
-        { name: 'Overview',   path: `/projects/${currentProjectId}`,          exact: true, icon: LayoutGrid },
-        { name: 'Layout Map', path: `/projects/${currentProjectId}/layout`,     icon: Map },
-        { name: 'Plots',      path: `/projects/${currentProjectId}/plots`,      icon: TableProperties },
-      ],
-    },
-    {
-      heading: 'Records',
-      items: [
-        { name: 'Customers',  path: `/projects/${currentProjectId}/customers`, icon: Users },
-        { name: 'Payments',   path: `/projects/${currentProjectId}/payments`,  icon: CreditCard },
-        { name: 'Documents',  path: `/projects/${currentProjectId}/documents`, icon: FileText },
-      ],
-    },
-    {
-      heading: 'Insights',
-      items: [
-        { name: 'Analytics',  path: `/projects/${currentProjectId}/analytics`, icon: PieChart },
-        { name: 'Settings',   path: `/projects/${currentProjectId}/settings`,  icon: Settings },
-      ],
-    },
-  ] : [];
+    : (ALL_ITEMS.find(i => location.pathname.startsWith(i.path))?.name || 'Dashboard');
 
   /* ─── Sidebar inner content ─── */
   const SidebarNav = ({ onClose, isCollapsed = false }) => {
     const navSections = isCreateProject
       ? CREATE_PROJECT_NAV_SECTIONS
       : currentProjectId
-      ? PROJECT_NAV_SECTIONS
+      ? getProjectNavSections(currentProjectId)
       : GLOBAL_NAV_SECTIONS;
+
+    const renderNavLink = (item, isExactActive, compact = false, isCompleted = false) => {
+      const Icon = item.icon;
+      return (
+        <NavLink
+          key={`${item.name}-${item.path}`}
+          to={item.path}
+          onClick={onClose}
+          title={item.name}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: isCollapsed ? 'center' : 'space-between',
+            padding: isCollapsed ? '9px 0' : compact ? '6px 10px' : '7px 10px',
+            borderRadius: '6px',
+            fontSize: compact ? '12.5px' : '13px',
+            fontWeight: isExactActive ? 700 : 500,
+            color: isExactActive ? 'var(--df-accent)' : 'var(--df-text-soft)',
+            backgroundColor: isExactActive ? 'var(--df-accent-soft)' : 'transparent',
+            textDecoration: 'none',
+            transition: 'background-color 0.15s, color 0.15s',
+          }}
+          onMouseEnter={e => {
+            if (!isExactActive) {
+              e.currentTarget.style.backgroundColor = 'var(--df-sidebar-hover)';
+              e.currentTarget.style.color = 'var(--df-strong)';
+            }
+          }}
+          onMouseLeave={e => {
+            e.currentTarget.style.backgroundColor = isExactActive ? 'var(--df-accent-soft)' : 'transparent';
+            e.currentTarget.style.color = isExactActive ? 'var(--df-accent)' : 'var(--df-text-soft)';
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: isCollapsed ? 0 : '9px', justifyContent: isCollapsed ? 'center' : 'flex-start', minWidth: 0 }}>
+            <Icon style={{ width: compact ? '14px' : '15px', height: compact ? '14px' : '15px', flexShrink: 0, strokeWidth: isExactActive ? 2.2 : 1.75 }} />
+            {!isCollapsed && (
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
+            )}
+          </div>
+          {!isCollapsed && isCompleted && (
+            <span style={{
+              width: '15px', height: '15px', borderRadius: '50%',
+              backgroundColor: 'var(--df-success)', color: '#fff',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: '9px', fontWeight: 800, flexShrink: 0
+            }}>
+              ✓
+            </span>
+          )}
+        </NavLink>
+      );
+    };
 
     return (
       <nav style={{
-        padding: isCollapsed ? '12px 6px' : '16px 10px',
+        padding: isCollapsed ? '12px 6px' : '14px 10px',
         display: 'flex', flexDirection: 'column', gap: 0, flex: 1, overflowY: 'auto'
       }}>
-        
-        {/* Create Project Header inside Sidebar */}
-        {isCreateProject && !isCollapsed && (
-          <div style={{
-            padding: '8px 10px 12px',
-            borderBottom: '1px solid var(--df-border)',
-            marginBottom: '12px',
-            background: 'var(--df-card-bg)',
-            borderRadius: '6px',
-            border: '1px solid var(--df-card-border)',
-          }}>
-            <Link
-              to="/projects"
-              onClick={onClose}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '5px',
-                fontSize: '11px', fontWeight: 600, color: 'var(--df-accent)',
-                textDecoration: 'none', marginBottom: '6px',
-              }}
-            >
-              <ArrowLeft style={{ width: '12px', height: '12px' }} /> All Projects
-            </Link>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--df-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              Create New Project
+
+        {/* Quick Back / Dashboard / Projects bar when inside a project or wizard */}
+        {(currentProjectId || isCreateProject) && (
+          isCollapsed ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px', paddingBottom: '10px', borderBottom: '1px solid var(--df-border)' }}>
+              <button
+                type="button"
+                onClick={() => { onClose?.(); navigate(-1); }}
+                title="Go Back"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '8px 0', borderRadius: '6px', border: 'none',
+                  background: 'transparent', color: 'var(--df-accent)', cursor: 'pointer',
+                }}
+              >
+                <ArrowLeft style={{ width: '15px', height: '15px' }} />
+              </button>
+              <Link
+                to="/dashboard"
+                onClick={onClose}
+                title="Dashboard"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '8px 0', borderRadius: '6px', color: 'var(--df-text-soft)', textDecoration: 'none',
+                }}
+              >
+                <LayoutDashboard style={{ width: '15px', height: '15px' }} />
+              </Link>
+              <Link
+                to="/projects"
+                onClick={onClose}
+                title="All Projects"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  padding: '8px 0', borderRadius: '6px', color: 'var(--df-text-soft)', textDecoration: 'none',
+                }}
+              >
+                <Map style={{ width: '15px', height: '15px' }} />
+              </Link>
             </div>
-            <div style={{ fontSize: '10.5px', color: 'var(--df-text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              5-Step Setup Wizard
+          ) : (
+            <div style={{
+              padding: '8px 10px',
+              marginBottom: '12px',
+              background: 'var(--df-card-bg)',
+              borderRadius: '8px',
+              border: '1px solid var(--df-card-border)',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => { onClose?.(); navigate(-1); }}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                    padding: '3px 7px', borderRadius: '5px',
+                    border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+                    fontSize: '11px', fontWeight: 600, color: 'var(--df-text)', cursor: 'pointer',
+                  }}
+                >
+                  <ArrowLeft style={{ width: '11px', height: '11px' }} /> Back
+                </button>
+                <Link
+                  to="/dashboard"
+                  onClick={onClose}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                    padding: '3px 7px', borderRadius: '5px',
+                    border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+                    fontSize: '11px', fontWeight: 600, color: 'var(--df-text-soft)', textDecoration: 'none',
+                  }}
+                >
+                  Dashboard
+                </Link>
+                <Link
+                  to="/projects"
+                  onClick={onClose}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '4px',
+                    padding: '3px 7px', borderRadius: '5px',
+                    border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+                    fontSize: '11px', fontWeight: 600, color: 'var(--df-accent)', textDecoration: 'none',
+                  }}
+                >
+                  Projects
+                </Link>
+              </div>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--df-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {isCreateProject ? 'Create New Project' : (activeProject?.name || 'Project Workspace')}
+              </div>
+              <div style={{ fontSize: '10.5px', color: 'var(--df-text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {isCreateProject ? '5-Step Setup Wizard' : (activeProject?.location || 'Kshetra Workspace')}
+              </div>
             </div>
-          </div>
+          )
         )}
 
-        {/* Project Header inside Sidebar when inside a Project Workspace */}
-        {currentProjectId && !isCollapsed && (
-          <div style={{
-            padding: '8px 10px 12px',
-            borderBottom: '1px solid var(--df-border)',
-            marginBottom: '12px',
-            background: 'var(--df-card-bg)',
-            borderRadius: '6px',
-            border: '1px solid var(--df-card-border)',
-          }}>
-            <Link
-              to="/projects"
-              onClick={onClose}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '5px',
-                fontSize: '11px', fontWeight: 600, color: 'var(--df-accent)',
-                textDecoration: 'none', marginBottom: '6px',
-              }}
-            >
-              <ArrowLeft style={{ width: '12px', height: '12px' }} /> All Projects
-            </Link>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--df-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activeProject?.name || `Project Workspace`}
-            </div>
-            <div style={{ fontSize: '10.5px', color: 'var(--df-text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activeProject?.location || 'Kshetra Workspace'}
-            </div>
-          </div>
-        )}
-
+        {/* Global / Wizard / Selected Project Navigation Sections */}
         {navSections.map((section, si) => (
-          <div key={si} style={{ marginBottom: si < navSections.length - 1 ? '16px' : 0 }}>
-            {/* Section heading */}
+          <div key={si} style={{ marginBottom: si < navSections.length - 1 ? '14px' : 0 }}>
             {!isCollapsed && (
               <div style={{
                 fontSize: '10px', fontWeight: 700, letterSpacing: '0.12em',
@@ -231,10 +308,8 @@ export default function ContentLayout() {
               </div>
             )}
 
-            {/* Nav items */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               {section.items.map((item) => {
-                const Icon = item.icon;
                 const isExactActive = isCreateProject
                   ? queryStep === item.stepIndex
                   : item.exact
@@ -242,57 +317,10 @@ export default function ContentLayout() {
                   : location.pathname.startsWith(item.path);
 
                 const isCompleted = isCreateProject && item.stepIndex < queryStep;
-
-                return (
-                  <NavLink
-                    key={item.name}
-                    to={item.path}
-                    onClick={onClose}
-                    title={item.name}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: isCollapsed ? 'center' : 'space-between',
-                      padding: isCollapsed ? '9px 0' : '8px 10px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      fontWeight: isExactActive ? 700 : 500,
-                      color: isExactActive ? 'var(--df-accent)' : 'var(--df-text-soft)',
-                      backgroundColor: isExactActive ? 'var(--df-accent-soft)' : 'transparent',
-                      textDecoration: 'none',
-                      transition: 'background-color 0.15s, color 0.15s',
-                    }}
-                    onMouseEnter={e => {
-                      if (!isExactActive) {
-                        e.currentTarget.style.backgroundColor = 'var(--df-sidebar-hover)';
-                        e.currentTarget.style.color = 'var(--df-strong)';
-                      }
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.backgroundColor = isExactActive ? 'var(--df-accent-soft)' : 'transparent';
-                      e.currentTarget.style.color = isExactActive ? 'var(--df-accent)' : 'var(--df-text-soft)';
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: isCollapsed ? 0 : '10px', justifyContent: isCollapsed ? 'center' : 'flex-start' }}>
-                      <Icon style={{ width: '15px', height: '15px', flexShrink: 0, strokeWidth: isExactActive ? 2.2 : 1.75 }} />
-                      {!isCollapsed && <span>{item.name}</span>}
-                    </div>
-                    {!isCollapsed && isCompleted && (
-                      <span style={{ 
-                        width: '15px', height: '15px', borderRadius: '50%', 
-                        backgroundColor: 'var(--df-success)', color: '#fff', 
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        fontSize: '9px', fontWeight: 800, flexShrink: 0 
-                      }}>
-                        ✓
-                      </span>
-                    )}
-                  </NavLink>
-                );
+                return renderNavLink(item, isExactActive, false, isCompleted);
               })}
             </div>
 
-            {/* Divider between sections */}
             {si < navSections.length - 1 && (
               <div style={{ height: '1px', background: 'var(--df-border)', margin: '10px 4px 0' }} />
             )}
@@ -359,6 +387,25 @@ export default function ContentLayout() {
             Kshetra
           </span>
         </Link>
+
+        {/* Quick Back button when inside a project or wizard */}
+        {(currentProjectId || isCreateProject) && (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            title="Go back to previous page"
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              height: '28px', padding: '0 9px', borderRadius: '6px',
+              border: '1px solid var(--df-border)', backgroundColor: 'var(--df-card-bg)',
+              color: 'var(--df-text)', fontSize: '12px', fontWeight: 600,
+              cursor: 'pointer', flexShrink: 0,
+            }}
+          >
+            <ArrowLeft style={{ width: '13px', height: '13px' }} />
+            <span>Back</span>
+          </button>
+        )}
 
         {/* Breadcrumb (Visible on Tablet/Desktop) */}
         <div className="hide-on-mobile" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--df-text-muted)', flexShrink: 0 }}>

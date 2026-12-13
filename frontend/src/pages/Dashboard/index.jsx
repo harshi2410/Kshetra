@@ -29,7 +29,7 @@ function loadDocumentsFromVault() {
     const saved = localStorage.getItem('landos_documents_vault');
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && !parsed.some(d => (d.name || '').includes('Rajesh Sharma'))) {
+      if (Array.isArray(parsed) && !parsed.some(d => d.id === 'doc_001' || (d.name || '').includes('Rajesh Sharma'))) {
         return parsed;
       }
       localStorage.removeItem('landos_documents_vault');

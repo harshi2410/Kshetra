@@ -182,7 +182,10 @@ function loadPlots() {
     const saved = localStorage.getItem(PLOTS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && !parsed.some(p => p.id === 'plt_001_A01')) {
+      if (
+        Array.isArray(parsed) &&
+        !parsed.some(p => p.id === 'plt_001_A01' || p.customerId === 'cust_001' || p.brokerId === 'brok_001')
+      ) {
         return parsed;
       }
       localStorage.removeItem(PLOTS_KEY);
@@ -205,7 +208,10 @@ function loadCustomers() {
     const saved = localStorage.getItem(CUSTOMERS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && !parsed.some(c => c.name === 'Rajesh Sharma' || c.name === 'Ananya Joshi' || c.name === 'Meera Patil')) {
+      if (
+        Array.isArray(parsed) &&
+        !parsed.some(c => c.id === 'cust_001' || c.name === 'Rajesh Sharma' || c.name === 'Ananya Joshi' || c.name === 'Meera Patil')
+      ) {
         return parsed;
       }
       localStorage.removeItem(CUSTOMERS_KEY);
@@ -228,7 +234,10 @@ function loadPayments() {
     const saved = localStorage.getItem(PAYMENTS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && !parsed.some(p => (p.receipt || '').startsWith('REC-2024-') || p.customerName === 'Meera Patil')) {
+      if (
+        Array.isArray(parsed) &&
+        !parsed.some(p => p.id === 'pay_001' || (p.receipt || '').startsWith('REC-2024-') || p.customerName === 'Meera Patil')
+      ) {
         return parsed;
       }
       localStorage.removeItem(PAYMENTS_KEY);
@@ -251,7 +260,10 @@ function loadBrokers() {
     const saved = localStorage.getItem(BROKERS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && !parsed.some(b => b.name === 'Suresh Realtors' || b.name === 'Mobile Sync Realty')) {
+      if (
+        Array.isArray(parsed) &&
+        !parsed.some(b => b.id === 'brok_001' || b.name === 'Suresh Realtors' || b.name === 'Mobile Sync Realty')
+      ) {
         return parsed;
       }
       localStorage.removeItem(BROKERS_KEY);
@@ -979,9 +991,16 @@ export const plotService = {
     const newBroker = {
       id: `brok_${Date.now()}`,
       name: brokerData.name.trim(),
+      contactPerson: brokerData.contactPerson?.trim() || brokerData.name.trim(),
       phone: brokerData.phone?.trim() || '',
-      agency: brokerData.agency?.trim() || 'Independent',
+      agency: brokerData.agency?.trim() || brokerData.name.trim(),
+      reraId: brokerData.reraId?.trim() || '',
       commission: Number(brokerData.commission) || 2,
+      projectId: brokerData.projectId || null,
+      assignedProjects: Array.isArray(brokerData.assignedProjects)
+        ? brokerData.assignedProjects
+        : brokerData.projectId ? [brokerData.projectId] : [],
+      status: 'Active',
       createdAt: new Date().toISOString()
     };
     const updated = [newBroker, ...brokers];

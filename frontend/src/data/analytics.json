@@ -1,41 +1,41 @@
 {
   "overview": {
-    "totalRevenue": 24940000,
+    "totalRevenue": 30710000,
     "totalProjects": 3,
-    "totalPlotsSold": 7,
-    "totalCustomers": 6,
-    "pendingPayments": 13955000,
+    "totalPlotsSold": 8,
+    "totalCustomers": 9,
+    "pendingPayments": 15565000,
     "revenueGrowth": 16.4,
     "plotsSoldGrowth": 11.2,
     "avgRealizationPerSqft": 2683,
-    "collectionEfficiency": 64.1
+    "collectionEfficiency": 66.4
   },
   "monthlyRevenue": [
     { "month": "Feb 2026", "revenue": 3360000, "target": 3000000, "plotsSold": 1 },
-    { "month": "Mar 2026", "revenue": 3360000, "target": 3500000, "plotsSold": 1 },
+    { "month": "Mar 2026", "revenue": 2560000, "target": 3000000, "plotsSold": 1 },
     { "month": "Apr 2026", "revenue": 4200000, "target": 4000000, "plotsSold": 1 },
-    { "month": "May 2026", "revenue": 1220000, "target": 1500000, "plotsSold": 1 },
-    { "month": "Jun 2026", "revenue": 840000, "target": 1200000, "plotsSold": 0 },
-    { "month": "Jul 2026", "revenue": 3360000, "target": 3000000, "plotsSold": 1 },
-    { "month": "Aug 2026", "revenue": 3220000, "target": 3200000, "plotsSold": 1 },
-    { "month": "Oct 2026", "revenue": 500000, "target": 1000000, "plotsSold": 0 },
-    { "month": "Nov 2026", "revenue": 4880000, "target": 4500000, "plotsSold": 1 }
+    { "month": "May 2026", "revenue": 2220000, "target": 2500000, "plotsSold": 1 },
+    { "month": "Jun 2026", "revenue": 3360000, "target": 3200000, "plotsSold": 1 },
+    { "month": "Jul 2026", "revenue": 3060000, "target": 3000000, "plotsSold": 1 },
+    { "month": "Sep 2026", "revenue": 4580000, "target": 4200000, "plotsSold": 1 },
+    { "month": "Oct 2026", "revenue": 1250000, "target": 1500000, "plotsSold": 0 },
+    { "month": "Nov 2026", "revenue": 6120000, "target": 5500000, "plotsSold": 1 }
   ],
   "plotStatusBreakdown": [
-    { "status": "Sold", "count": 7, "percentage": 23.3 },
-    { "status": "Available", "count": 18, "percentage": 60.0 },
-    { "status": "Reserved", "count": 4, "percentage": 13.3 },
+    { "status": "Sold", "count": 8, "percentage": 26.7 },
+    { "status": "Available", "count": 16, "percentage": 53.3 },
+    { "status": "Reserved", "count": 5, "percentage": 16.7 },
     { "status": "Blocked", "count": 1, "percentage": 3.3 }
   ],
   "facingDistribution": [
-    { "facing": "East", "count": 9, "revenue": 12220000 },
-    { "facing": "North", "count": 10, "revenue": 4200000 },
+    { "facing": "East", "count": 9, "revenue": 15240000 },
+    { "facing": "North", "count": 10, "revenue": 9300000 },
     { "facing": "West", "count": 6, "revenue": 3360000 },
     { "facing": "South", "count": 5, "revenue": 0 }
   ],
   "paymentStatus": [
-    { "type": "Completed", "amount": 24940000, "count": 11 },
-    { "type": "Pending", "amount": 13955000, "count": 5 }
+    { "type": "Completed", "amount": 30710000, "count": 13 },
+    { "type": "Pending", "amount": 15565000, "count": 6 }
   ],
   "analyticalDocuments": [
     {
@@ -46,7 +46,7 @@
       "fileSize": "2.4 MB",
       "generatedDate": "2026-12-01",
       "status": "Certified",
-      "summary": "Consolidated inflows (₹2.49 Cr collected) and pending milestones (₹1.40 Cr) across all 3 projects."
+      "summary": "Consolidated inflows (₹3.07 Cr collected) and pending milestones (₹1.56 Cr) across all 3 projects."
     },
     {
       "id": "an_doc_002",

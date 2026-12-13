@@ -1,6 +1,6 @@
 [
   {
-    "id": "cust_001",
+    "id": "cust_sc_01",
     "name": "Aarav Deshmukh",
     "email": "aarav.deshmukh@gmail.com",
     "phone": "+91 98230 11204",
@@ -14,7 +14,7 @@
       "P-01": "a1b2c3d4-1111-4000-8000-000000000001",
       "P-04": "a1b2c3d4-1111-4000-8000-000000000001"
     },
-    "brokerId": "brok_001",
+    "brokerId": "brok_sc_01",
     "brokerName": "Sahyadri Realty Advisors",
     "totalInvested": 7560000,
     "status": "Active",
@@ -24,7 +24,7 @@
     "createdAt": "2026-02-12T09:30:00Z"
   },
   {
-    "id": "cust_002",
+    "id": "cust_sc_02",
     "name": "Nandini Kulkarni",
     "email": "nandini.kulkarni@outlook.com",
     "phone": "+91 98901 33418",
@@ -37,17 +37,17 @@
     "plotProjects": {
       "P-02": "a1b2c3d4-1111-4000-8000-000000000001"
     },
-    "brokerId": "brok_001",
+    "brokerId": "brok_sc_01",
     "brokerName": "Sahyadri Realty Advisors",
-    "totalInvested": 4580000,
+    "totalInvested": 2560000,
     "status": "Active",
     "agreementStatus": "Agreement to Sale Executed",
-    "paymentStatus": "82% Paid",
+    "paymentStatus": "76% Paid",
     "bookingDate": "2026-03-18",
     "createdAt": "2026-03-18T11:00:00Z"
   },
   {
-    "id": "cust_003",
+    "id": "cust_sc_03",
     "name": "Rohan Patil",
     "email": "rohan.patil@techmahindra.com",
     "phone": "+91 97640 55821",
@@ -55,46 +55,23 @@
     "city": "Pune",
     "aadhar": "XXXX-XXXX-2934",
     "pan": "CKMPP2934R",
-    "assignedPlots": ["P-03"],
+    "assignedPlots": ["P-03", "P-06"],
     "projectId": "a1b2c3d4-1111-4000-8000-000000000001",
     "plotProjects": {
-      "P-03": "a1b2c3d4-1111-4000-8000-000000000001"
+      "P-03": "a1b2c3d4-1111-4000-8000-000000000001",
+      "P-06": "a1b2c3d4-1111-4000-8000-000000000001"
     },
-    "brokerId": "brok_002",
+    "brokerId": "brok_sc_02",
     "brokerName": "Deccan Estates",
-    "totalInvested": 840000,
+    "totalInvested": 4200000,
     "status": "Active",
-    "agreementStatus": "Token Recd & Verified",
-    "paymentStatus": "20% Paid",
+    "agreementStatus": "Agreement to Sale Executed",
+    "paymentStatus": "56% Paid",
     "bookingDate": "2026-06-05",
     "createdAt": "2026-06-05T10:15:00Z"
   },
   {
-    "id": "cust_004",
-    "name": "Snehal Joshi",
-    "email": "snehal.joshi@infosys.com",
-    "phone": "+91 94220 78119",
-    "address": "8, Karve Nagar, Kothrud, Pune 411038",
-    "city": "Pune",
-    "aadhar": "XXXX-XXXX-6052",
-    "pan": "DMNPJ6052F",
-    "assignedPlots": ["P-06", "P-09"],
-    "projectId": "a1b2c3d4-1111-4000-8000-000000000001",
-    "plotProjects": {
-      "P-06": "a1b2c3d4-1111-4000-8000-000000000001",
-      "P-09": "a1b2c3d4-1111-4000-8000-000000000001"
-    },
-    "brokerId": "brok_002",
-    "brokerName": "Deccan Estates",
-    "totalInvested": 4360000,
-    "status": "Active",
-    "agreementStatus": "Agreement to Sale Executed",
-    "paymentStatus": "52% Paid",
-    "bookingDate": "2026-07-10",
-    "createdAt": "2026-07-10T12:20:00Z"
-  },
-  {
-    "id": "cust_005",
+    "id": "cust_vm_01",
     "name": "Pranav Gokhale",
     "email": "pranav.gokhale@gmail.com",
     "phone": "+91 98231 66409",
@@ -108,17 +85,63 @@
       "P-01": "a1b2c3d4-2222-4000-8000-000000000002",
       "P-04": "a1b2c3d4-2222-4000-8000-000000000002"
     },
-    "brokerId": "brok_003",
+    "brokerId": "brok_vm_01",
     "brokerName": "Vidarbha Land Partners",
     "totalInvested": 2720000,
     "status": "Active",
-    "agreementStatus": "Agreement to Sale Executed",
+    "agreementStatus": "Registered Sale Deed",
     "paymentStatus": "54% Paid",
-    "bookingDate": "2026-08-22",
-    "createdAt": "2026-08-22T09:45:00Z"
+    "bookingDate": "2026-05-12",
+    "createdAt": "2026-05-12T09:45:00Z"
   },
   {
-    "id": "cust_006",
+    "id": "cust_vm_02",
+    "name": "Vaishali Deshpande",
+    "email": "vaishali.deshpande@nagpurinfra.in",
+    "phone": "+91 94228 31044",
+    "address": "18, Ramdaspeth, Nagpur 440010",
+    "city": "Nagpur",
+    "aadhar": "XXXX-XXXX-5512",
+    "pan": "FLMPD5512N",
+    "assignedPlots": ["P-02"],
+    "projectId": "a1b2c3d4-2222-4000-8000-000000000002",
+    "plotProjects": {
+      "P-02": "a1b2c3d4-2222-4000-8000-000000000002"
+    },
+    "brokerId": "brok_vm_01",
+    "brokerName": "Vidarbha Land Partners",
+    "totalInvested": 2220000,
+    "status": "Active",
+    "agreementStatus": "Registered Sale Deed",
+    "paymentStatus": "100% Completed",
+    "bookingDate": "2026-07-04",
+    "createdAt": "2026-07-04T11:30:00Z"
+  },
+  {
+    "id": "cust_vm_03",
+    "name": "Omkar Shinde",
+    "email": "omkar.shinde@tcs.com",
+    "phone": "+91 97650 88219",
+    "address": "9, Bajaj Nagar, Nagpur 440010",
+    "city": "Nagpur",
+    "aadhar": "XXXX-XXXX-1940",
+    "pan": "GHLPS1940D",
+    "assignedPlots": ["P-06"],
+    "projectId": "a1b2c3d4-2222-4000-8000-000000000002",
+    "plotProjects": {
+      "P-06": "a1b2c3d4-2222-4000-8000-000000000002"
+    },
+    "brokerId": "brok_vm_02",
+    "brokerName": "Orange City Realtors",
+    "totalInvested": 450000,
+    "status": "Active",
+    "agreementStatus": "Token Recd & Verified",
+    "paymentStatus": "20% Paid",
+    "bookingDate": "2026-10-08",
+    "createdAt": "2026-10-08T10:15:00Z"
+  },
+  {
+    "id": "cust_db_01",
     "name": "Meenakshi Sawant",
     "email": "meenakshi.sawant@deccanexports.in",
     "phone": "+91 98224 90215",
@@ -132,13 +155,59 @@
       "C-01": "a1b2c3d4-3333-4000-8000-000000000003",
       "C-02": "a1b2c3d4-3333-4000-8000-000000000003"
     },
-    "brokerId": "brok_001",
-    "brokerName": "Sahyadri Realty Advisors",
+    "brokerId": "brok_db_01",
+    "brokerName": "Godavari Commercial Realty",
     "totalInvested": 4880000,
     "status": "Active",
     "agreementStatus": "Registered Sale Deed",
     "paymentStatus": "60% Paid",
     "bookingDate": "2026-09-14",
     "createdAt": "2026-09-14T14:00:00Z"
+  },
+  {
+    "id": "cust_db_02",
+    "name": "Rajendra More",
+    "email": "rajendra.more@nashiklogistics.in",
+    "phone": "+91 98230 71402",
+    "address": "12, College Road, Nashik 422005",
+    "city": "Nashik",
+    "aadhar": "XXXX-XXXX-6638",
+    "pan": "HJMPM6638K",
+    "assignedPlots": ["C-03"],
+    "projectId": "a1b2c3d4-3333-4000-8000-000000000003",
+    "plotProjects": {
+      "C-03": "a1b2c3d4-3333-4000-8000-000000000003"
+    },
+    "brokerId": "brok_db_02",
+    "brokerName": "Nashik Infra Advisors",
+    "totalInvested": 5100000,
+    "status": "Active",
+    "agreementStatus": "Registered Sale Deed",
+    "paymentStatus": "100% Completed",
+    "bookingDate": "2026-10-19",
+    "createdAt": "2026-10-19T12:00:00Z"
+  },
+  {
+    "id": "cust_db_03",
+    "name": "Kunal Bhosale",
+    "email": "kunal.bhosale@sahayadrifoods.com",
+    "phone": "+91 94235 19077",
+    "address": "44, Indira Nagar, Nashik 422009",
+    "city": "Nashik",
+    "aadhar": "XXXX-XXXX-3781",
+    "pan": "JKLPB3781P",
+    "assignedPlots": ["C-04"],
+    "projectId": "a1b2c3d4-3333-4000-8000-000000000003",
+    "plotProjects": {
+      "C-04": "a1b2c3d4-3333-4000-8000-000000000003"
+    },
+    "brokerId": "brok_db_02",
+    "brokerName": "Nashik Infra Advisors",
+    "totalInvested": 1020000,
+    "status": "Active",
+    "agreementStatus": "Token Recd & Verified",
+    "paymentStatus": "20% Paid",
+    "bookingDate": "2026-11-28",
+    "createdAt": "2026-11-28T15:15:00Z"
   }
 ]

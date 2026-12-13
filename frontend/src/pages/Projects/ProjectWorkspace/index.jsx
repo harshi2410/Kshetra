@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
-import { MapPin, Building2, LayoutGrid, Map, TableProperties, Users, Award, CreditCard, FileText, PieChart, Settings } from 'lucide-react';
+import { MapPin, Building2, LayoutGrid, Map, TableProperties, Users, Award, CreditCard, FileText, PieChart, Settings, ArrowLeft, LayoutDashboard } from 'lucide-react';
 import projectService from '../../../services/projectService';
 import { Badge, Loader, Button } from '../../../components/ui';
 
@@ -20,6 +20,7 @@ const TABS = [
   { id: 'layout',     label: 'Layout Map', path: '/layout',    icon: Map },
   { id: 'plots',      label: 'Plots',      path: '/plots',     icon: TableProperties },
   { id: 'customers',  label: 'Customers',  path: '/customers', icon: Users },
+  { id: 'brokers',    label: 'Brokers',    path: '/brokers',   icon: Award },
   { id: 'payments',   label: 'Payments',   path: '/payments',  icon: CreditCard },
   { id: 'documents',  label: 'Documents',  path: '/documents', icon: FileText },
   { id: 'analytics',  label: 'Analytics',  path: '/analytics', icon: PieChart },
@@ -106,24 +107,58 @@ export default function ProjectWorkspace() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--df-accent)', background: 'var(--df-accent-soft)', padding: '4px 10px', borderRadius: '5px', border: '1px solid rgba(122,30,58,0.15)' }}>
-            {activeTab.label} View
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              padding: '5px 10px', borderRadius: '6px',
+              border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+              color: 'var(--df-text)', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer',
+            }}
+          >
+            <ArrowLeft style={{ width: '12px', height: '12px' }} /> Back
+          </button>
+          <Link
+            to="/dashboard"
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              padding: '5px 10px', borderRadius: '6px',
+              border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+              color: 'var(--df-text-soft)', fontSize: '0.72rem', fontWeight: 600, textDecoration: 'none',
+            }}
+          >
+            <LayoutDashboard style={{ width: '12px', height: '12px' }} /> Dashboard
+          </Link>
+          <Link
+            to="/projects"
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              padding: '5px 10px', borderRadius: '6px',
+              border: '1px solid var(--df-border)', background: 'var(--df-bg)',
+              color: 'var(--df-accent)', fontSize: '0.72rem', fontWeight: 600, textDecoration: 'none',
+            }}
+          >
+            <Map style={{ width: '12px', height: '12px' }} /> Projects
+          </Link>
+          <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--df-accent)', background: 'var(--df-accent-soft)', padding: '5px 10px', borderRadius: '5px', border: '1px solid rgba(122,30,58,0.15)' }}>
+            {activeTab.label}
           </span>
         </div>
       </div>
 
       {/* Active Tab Content Area */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {activeTab.id === 'overview'   && <Overview         project={project} />}
-        {activeTab.id === 'layout'     && <LayoutMap         project={project} onOpenPlot={handleOpenPlot} />}
-        {activeTab.id === 'plots'      && <PlotsTable        project={project} />}
-        {activeTab.id === 'customers'  && <ProjectCustomers  project={project} />}
-        {activeTab.id === 'brokers'    && <ProjectBrokers    project={project} />}
-        {activeTab.id === 'payments'   && <ProjectPayments   project={project} />}
-        {activeTab.id === 'documents'  && <ProjectDocuments  project={project} />}
-        {activeTab.id === 'analytics'  && <ProjectAnalytics  project={project} />}
-        {activeTab.id === 'settings'   && <ProjectSettings   project={project} onUpdated={loadProject} />}
+      <div key={project.id} style={{ flex: 1, overflowY: 'auto' }}>
+        {activeTab.id === 'overview'   && <Overview         key={`ov-${project.id}`} project={project} />}
+        {activeTab.id === 'layout'     && <LayoutMap        key={`ly-${project.id}`} project={project} onOpenPlot={handleOpenPlot} />}
+        {activeTab.id === 'plots'      && <PlotsTable       key={`pl-${project.id}`} project={project} />}
+        {activeTab.id === 'customers'  && <ProjectCustomers key={`cu-${project.id}`} project={project} />}
+        {activeTab.id === 'brokers'    && <ProjectBrokers   key={`br-${project.id}`} project={project} />}
+        {activeTab.id === 'payments'   && <ProjectPayments  key={`pa-${project.id}`} project={project} />}
+        {activeTab.id === 'documents'  && <ProjectDocuments key={`do-${project.id}`} project={project} />}
+        {activeTab.id === 'analytics'  && <ProjectAnalytics key={`an-${project.id}`} project={project} />}
+        {activeTab.id === 'settings'   && <ProjectSettings  key={`se-${project.id}`} project={project} onUpdated={loadProject} />}
       </div>
     </div>
   );

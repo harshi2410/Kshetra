@@ -40,14 +40,26 @@ export default function ProjectAnalytics({ project }) {
   const soldPlots = plots.filter(p => (p.status || '').toUpperCase() === 'SOLD');
   const collectionsPaid = payments.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0);
 
-  // Monthly collections distribution
-  const monthlyRevenue = [
-    { month: 'Jan', revenue: collectionsPaid * 0.15, target: totalValue * 0.12 },
-    { month: 'Feb', revenue: collectionsPaid * 0.22, target: totalValue * 0.18 },
-    { month: 'Mar', revenue: collectionsPaid * 0.18, target: totalValue * 0.20 },
-    { month: 'Apr', revenue: collectionsPaid * 0.25, target: totalValue * 0.22 },
-    { month: 'May', revenue: collectionsPaid * 0.20, target: totalValue * 0.28 },
-  ];
+  // Project-specific monthly collections grouped from real payment dates
+  const monthlyRevenue = useMemo(() => {
+    const byMonth = new Map();
+    payments.forEach((p) => {
+      const dtStr = p.paidDate || p.dueDate || p.createdAt;
+      const dt = dtStr ? new Date(dtStr) : null;
+      const label = dt && !Number.isNaN(dt.getTime())
+        ? dt.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
+        : 'Current';
+      const sortTs = dt && !Number.isNaN(dt.getTime()) ? new Date(dt.getFullYear(), dt.getMonth(), 1).getTime() : 0;
+      const curr = byMonth.get(label) || { month: label, revenue: 0, target: 0, sortTs };
+      if (p.status === 'Completed') {
+        curr.revenue += Number(p.amount || 0);
+      }
+      curr.target += Number(p.amount || 0);
+      byMonth.set(label, curr);
+    });
+    const rows = Array.from(byMonth.values()).sort((a, b) => a.sortTs - b.sortTs);
+    return rows.length > 0 ? rows : [{ month: 'Current', revenue: 0, target: totalValue * 0.25 }];
+  }, [payments, totalValue]);
 
   // Plot status distribution
   const statusDist = ['Sold', 'Available', 'Reserved', 'Blocked'].map(s => ({

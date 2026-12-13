@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import projectService from '../../../../services/projectService';
 import { cardStyle, cardHeaderStyle, cardTitleStyle } from '../../components/dCardStyles';
 
@@ -12,11 +12,27 @@ export default function ProjectSettings({ project, onUpdated }) {
     totalArea:          project.totalArea || '',
     priceRange:         project.priceRange || '',
     expectedCompletion: project.expectedCompletion || '',
-    reraNo:             project.reraNo || '',
+    reraNo:             project.reraNo || project.locationDetails?.reraNo || '',
     description:        project.description || '',
   });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setForm({
+      name:               project.name || '',
+      location:           project.location || '',
+      type:               project.type || 'Residential',
+      status:             project.status || 'Active',
+      developer:          project.developer || '',
+      totalArea:          project.totalArea || '',
+      priceRange:         project.priceRange || '',
+      expectedCompletion: project.expectedCompletion || '',
+      reraNo:             project.reraNo || project.locationDetails?.reraNo || '',
+      description:        project.description || '',
+    });
+    setSaved(false);
+  }, [project]);
 
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaved(false); };
 
@@ -39,8 +55,8 @@ export default function ProjectSettings({ project, onUpdated }) {
     <div style={{ maxWidth: '640px', width: '100%' }}>
       <div style={cardStyle} className="mobile-card-compact">
         <div style={cardHeaderStyle}>
-          <div style={cardTitleStyle}>Project Configuration</div>
-          <span style={{ fontSize: '0.65rem', color: 'var(--df-text-muted)' }}>Changes are saved to local storage</span>
+          <div style={cardTitleStyle}>Project Settings — {project.name}</div>
+          <span style={{ fontSize: '0.65rem', color: 'var(--df-text-muted)' }}>Project configuration &amp; RERA details</span>
         </div>
         <div className="responsive-form-grid-2" style={{ padding: '16px 14px', gap: '14px' }}>
           <div style={{ gridColumn: '1 / -1' }}>

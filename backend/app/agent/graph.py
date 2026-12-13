@@ -382,7 +382,7 @@ def build_kshetra_agent_graph(
                 msg_text = "AI provider authentication failed. Please check the configured API key, or use built-in deterministic queries and Phase 4 land-plan tools."
                 err_code = f"LLM_AUTH_ERROR: {err_name}"
             elif "rate" in err_lower or "429" in err_lower or "quota" in err_lower:
-                msg_text = "AI provider rate limit or quota exceeded. Please try again shortly."
+                msg_text = "External AI service is busy right now. Try asking specifically about a project, plot (e.g., P-05), customer, payment, broker, or layout."
                 err_code = f"LLM_RATE_LIMIT: {err_name}"
             else:
                 msg_text = "I encountered an error while communicating with the AI model. Deterministic queries, project drafts, and Phase 4 land-plan processing remain available."
@@ -710,6 +710,10 @@ def run_kshetra_agent(
                 temperature=0.0,
                 provider_override="builtin" if force_deterministic else None,
             )
+            if not force_deterministic and predicted_mode != "project_creation" and type(chat_model).__name__ == "ChatOpenAI":
+                smart_fb = _try_deterministic_fallback("smart_auto_router", mode_label="smart_auto_router")
+                if smart_fb is not None:
+                    return smart_fb
         except LlmConfigurationError as exc:
             llm_config_err = str(exc)
             if predicted_mode != "project_creation":

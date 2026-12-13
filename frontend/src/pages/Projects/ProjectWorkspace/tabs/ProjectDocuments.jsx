@@ -22,7 +22,7 @@ export default function ProjectDocuments({ project }) {
       const saved = localStorage.getItem(DOCUMENTS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && !parsed.some(d => (d.name || '').includes('Rajesh Sharma'))) {
+        if (Array.isArray(parsed) && !parsed.some(d => d.id === 'doc_001' || (d.name || '').includes('Rajesh Sharma'))) {
           return parsed;
         }
         localStorage.removeItem(DOCUMENTS_STORAGE_KEY);
