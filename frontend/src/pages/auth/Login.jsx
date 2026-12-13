@@ -7,7 +7,7 @@ import { resolveGoogleClientId, setGoogleClientId, triggerGoogleBrowserAuth } fr
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, loginWithGoogle, isAuthenticated } = useAuth();
+  const { login, loginWithGoogle, isAuthenticated, sessionNotice, clearSessionNotice } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -286,8 +286,8 @@ export default function Login() {
             <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--df-border)' }} />
           </div>
 
-          {/* Error */}
-          {authError && (
+          {/* Error / Session Notice */}
+          {(authError || sessionNotice) && (
             <div style={{
               padding: '10px 12px', borderRadius: '6px', marginBottom: '16px',
               backgroundColor: 'rgba(185,28,28,0.06)',
@@ -297,7 +297,7 @@ export default function Login() {
             }}>
               <AlertCircle style={{ width: '14px', height: '14px', flexShrink: 0, marginTop: '2px' }} />
               <div style={{ flex: 1 }}>
-                <span>{authError}</span>
+                <span>{authError || sessionNotice}</span>
                 {authError.includes('VITE_GOOGLE_CLIENT_ID') && (
                   <button
                     type="button"
@@ -312,6 +312,16 @@ export default function Login() {
                   </button>
                 )}
               </div>
+              {!authError && sessionNotice && clearSessionNotice && (
+                <button
+                  type="button"
+                  onClick={clearSessionNotice}
+                  aria-label="Dismiss session notice"
+                  style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                >
+                  <X style={{ width: '13px', height: '13px' }} />
+                </button>
+              )}
             </div>
           )}
 

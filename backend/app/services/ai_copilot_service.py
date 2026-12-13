@@ -51,10 +51,12 @@ class AiCopilotService:
         return {
             "online": True,
             "agentFramework": "langgraph",
-            "phase": "phase3",
+            "phase": "phase4",
             "activeProvider": info.provider,
             "model": info.model,
             "externalLlmConfigured": info.configured,
+            "providerAvailable": info.configured,
+            "deterministicFallback": True,
             "authRequired": True,
         }
 
@@ -321,12 +323,19 @@ class AiCopilotService:
         raw = (message or "").strip()
 
         llm_instance = llm_override
-        if llm_instance is None and llm_config and (llm_config.get("apiKey") or "").strip():
-            llm_instance = create_chat_model(
-                temperature=0.0,
-                api_key_override=llm_config.get("apiKey"),
-                model_override=llm_config.get("model"),
-            )
+        if llm_instance is None and llm_config:
+            cfg_provider = (llm_config.get("provider") or "").strip().lower()
+            cfg_key = (llm_config.get("apiKey") or "").strip()
+            if cfg_provider == "builtin":
+                llm_instance = None
+                # Force deterministic mode via sentinel handled in create_chat_model/graph
+            elif cfg_key:
+                llm_instance = create_chat_model(
+                    temperature=0.0,
+                    api_key_override=cfg_key,
+                    model_override=llm_config.get("model"),
+                    provider_override=cfg_provider or None,
+                )
 
         agent_res = run_kshetra_agent(
             db=db,
@@ -336,6 +345,7 @@ class AiCopilotService:
             llm=llm_instance,
             reset_conversation=reset_conversation,
             requested_workspace_id=requested_workspace_id,
+            force_deterministic=(bool(llm_config) and (llm_config.get("provider") or "").strip().lower() == "builtin"),
         )
 
         return {
@@ -365,6 +375,7 @@ class AiCopilotService:
                 "followUpContext": agent_res.follow_up_context,
             },
             "draft": agent_res.draft,
+            "landPlanJob": agent_res.land_plan_job,
             "error": agent_res.error,
         }
 

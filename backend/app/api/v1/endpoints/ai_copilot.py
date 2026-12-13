@@ -4,8 +4,8 @@ Enforces signed Bearer authentication (`get_current_user` -> 401 fail-closed) on
 Workspace-scoped authorization is enforced strictly inside every project/plot tool.
 """
 
-from typing import Any, Dict, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,12 @@ from app.core.auth import (
 )
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.land_plan import (
+    LandPlanCancelRequest,
+    LandPlanCorrectionsRequest,
+    LandPlanJobResponse,
+    LandPlanRetryRequest,
+)
 from app.schemas.project_draft import (
     CancelProjectDraftRequest,
     ConfirmProjectDraftRequest,
@@ -25,6 +31,13 @@ from app.schemas.project_draft import (
     UpdateProjectDraftRequest,
 )
 from app.services.ai_copilot_service import ai_copilot_service_instance
+from app.services.land_plan_service import (
+    LandPlanConflictError,
+    LandPlanNotFoundError,
+    LandPlanValidationError,
+    execute_land_plan_background_job,
+    land_plan_service_instance,
+)
 from app.services.project_draft_service import (
     DraftConflictError,
     DraftNotFoundError,
@@ -88,7 +101,7 @@ def copilot_chat(
         raise
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"AI Copilot failed to process request: {str(exc)}",
         )
 
@@ -274,3 +287,188 @@ def copilot_create_project(payload: AiCopilotCreateProjectRequest, db: Session =
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"AI Copilot project creation failed: {str(exc)}",
         )
+
+
+# ─────────────────── Phase 4: Land-Plan Upload, OCR, Validation & Corrections ───────────────────
+
+@router.post(
+    "/land-plans/upload",
+    response_model=LandPlanJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Upload a land-plan PDF or image for OCR, boundary extraction, and geometry validation",
+)
+def upload_land_plan(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    conversationId: Optional[str] = Form(None),
+    workspaceId: Optional[str] = Form(None),
+    projectId: Optional[str] = Form(None),
+    scaleHint: Optional[str] = Form(None),
+    processSync: bool = Form(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    conv_id = conversation_store_instance.ensure_conversation_id(conversationId)
+    try:
+        job = land_plan_service_instance.create_upload_and_job(
+            db=db,
+            auth_context=auth_context,
+            upload_file=file,
+            requested_workspace_id=workspaceId,
+            project_id=projectId,
+            conversation_id=conv_id,
+            scale_hint=scaleHint,
+        )
+        if processSync:
+            job = land_plan_service_instance.run_job_pipeline(db, job.id)
+        else:
+            background_tasks.add_task(execute_land_plan_background_job, job.id)
+        return land_plan_service_instance.serialize_job(db, job)
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
+
+@router.get(
+    "/land-plans",
+    response_model=List[LandPlanJobResponse],
+    summary="List workspace-authorized land-plan processing jobs",
+)
+def list_land_plan_jobs(
+    conversationId: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    return land_plan_service_instance.list_jobs(db, auth_context, conversation_id=conversationId)
+
+
+@router.get(
+    "/land-plans/{job_id}",
+    response_model=LandPlanJobResponse,
+    summary="Get land-plan processing status, extracted metadata, geometry, and validation results",
+)
+def get_land_plan_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        return land_plan_service_instance.get_job_response(db, auth_context, job_id)
+    except LandPlanNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
+
+@router.post(
+    "/land-plans/{job_id}/corrections",
+    response_model=LandPlanJobResponse,
+    summary="Apply validated user corrections and revalidate land-plan geometry",
+)
+def apply_land_plan_corrections(
+    job_id: str,
+    payload: LandPlanCorrectionsRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        updated = land_plan_service_instance.apply_corrections(db, auth_context, job_id, payload)
+        return land_plan_service_instance.serialize_job(db, updated)
+    except LandPlanNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LandPlanConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LandPlanValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/land-plans/{job_id}/retry",
+    response_model=LandPlanJobResponse,
+    summary="Resume a failed or interrupted land-plan job from its last incomplete stage",
+)
+def retry_land_plan_job(
+    job_id: str,
+    background_tasks: BackgroundTasks,
+    payload: Optional[LandPlanRetryRequest] = None,
+    processSync: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        job = land_plan_service_instance.retry_job(
+            db,
+            auth_context,
+            job_id,
+            from_stage=payload.fromStage if payload else None,
+            run_sync=processSync,
+        )
+        if not processSync:
+            background_tasks.add_task(execute_land_plan_background_job, job.id)
+        return land_plan_service_instance.serialize_job(db, job)
+    except LandPlanNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LandPlanConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LandPlanValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/land-plans/{job_id}/cancel",
+    response_model=LandPlanJobResponse,
+    summary="Cancel a land-plan processing job",
+)
+def cancel_land_plan_job(
+    job_id: str,
+    payload: Optional[LandPlanCancelRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        job = land_plan_service_instance.cancel_job(
+            db,
+            auth_context,
+            job_id,
+            reason=payload.reason if payload else None,
+        )
+        return land_plan_service_instance.serialize_job(db, job)
+    except LandPlanNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LandPlanConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+@router.post(
+    "/land-plans/{job_id}/complete",
+    response_model=LandPlanJobResponse,
+    summary="Finalize a reviewed land-plan job when no blocking geometry errors remain",
+)
+def complete_land_plan_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    auth_context = build_trusted_auth_context(current_user)
+    try:
+        job = land_plan_service_instance.complete_job(db, auth_context, job_id)
+        return land_plan_service_instance.serialize_job(db, job)
+    except LandPlanNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except LandPlanConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LandPlanValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

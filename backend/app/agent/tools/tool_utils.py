@@ -36,6 +36,7 @@ def init_artifact_bucket(collected_artifacts: Optional[Dict[str, Any]] = None) -
     ):
         bucket.setdefault(key, [])
     bucket.setdefault("metrics", {})
+    bucket.setdefault("landPlanJob", None)
     return bucket
 
 

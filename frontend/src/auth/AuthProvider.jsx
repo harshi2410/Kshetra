@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import AuthContext from './AuthContext';
-import authService from './authService';
+import authService, { consumeSessionNotice } from './authService';
 import storage from '../utils/storage';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState('');
 
-  // Initialize session on mount
+  // Initialize and verify session against backend on mount
   useEffect(() => {
     let isMounted = true;
 
@@ -17,18 +18,19 @@ export function AuthProvider({ children }) {
         const savedToken = storage.getToken();
         const savedUser = storage.getUser();
 
-        if (savedToken && savedUser) {
-          setToken(savedToken);
-          setUser(savedUser);
-          
-          // Verify session validity via service
-          const currentUser = await authService.getCurrentUser();
+        if (savedToken || savedUser) {
+          const verifiedUser = await authService.getCurrentUser();
+          const latestToken = storage.getToken();
           if (isMounted) {
-            if (currentUser) {
-              setUser(currentUser);
+            if (verifiedUser && latestToken) {
+              setToken(latestToken);
+              setUser(verifiedUser);
+              setSessionNotice('');
             } else {
               setToken(null);
               setUser(null);
+              const notice = consumeSessionNotice();
+              if (notice) setSessionNotice(notice);
             }
           }
         }
@@ -38,6 +40,7 @@ export function AuthProvider({ children }) {
         if (isMounted) {
           setToken(null);
           setUser(null);
+          setSessionNotice('Your session could not be verified. Please sign in again.');
         }
       } finally {
         if (isMounted) {
@@ -48,8 +51,24 @@ export function AuthProvider({ children }) {
 
     initAuth();
 
+    const handleAuthInvalid = (event) => {
+      storage.clearSession();
+      if (isMounted) {
+        setToken(null);
+        setUser(null);
+        setSessionNotice(event?.detail?.reason || 'Your session has expired. Please sign in again.');
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('kshetra:auth-invalid', handleAuthInvalid);
+    }
+
     return () => {
       isMounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('kshetra:auth-invalid', handleAuthInvalid);
+      }
     };
   }, []);
 
@@ -57,14 +76,11 @@ export function AuthProvider({ children }) {
    * Perform user login
    */
   const login = useCallback(async ({ email, password, rememberMe }) => {
-    try {
-      const response = await authService.login({ email, password, rememberMe });
-      setUser(response.user);
-      setToken(response.token);
-      return response;
-    } catch (err) {
-      throw err;
-    }
+    const response = await authService.login({ email, password, rememberMe });
+    setUser(response.user);
+    setToken(response.token);
+    setSessionNotice('');
+    return response;
   }, []);
 
   /**
@@ -74,6 +90,7 @@ export function AuthProvider({ children }) {
     const response = await authService.register({ name, email, password, company, rememberMe });
     setUser(response.user);
     setToken(response.token);
+    setSessionNotice('');
     return response;
   }, []);
 
@@ -84,6 +101,7 @@ export function AuthProvider({ children }) {
     const response = await authService.loginWithGoogle(params);
     setUser(response.user);
     setToken(response.token);
+    setSessionNotice('');
     return response;
   }, []);
 
@@ -96,6 +114,7 @@ export function AuthProvider({ children }) {
     } finally {
       setUser(null);
       setToken(null);
+      setSessionNotice('');
     }
   }, []);
 
@@ -123,18 +142,22 @@ export function AuthProvider({ children }) {
     return user.permissions.includes(requiredPermission);
   }, [user]);
 
+  const clearSessionNotice = useCallback(() => setSessionNotice(''), []);
+
   const value = useMemo(() => ({
     user,
     token,
     loading,
+    sessionNotice,
+    clearSessionNotice,
     isAuthenticated: Boolean(user && token),
     login,
     register,
     loginWithGoogle,
     logout,
     hasRole,
-    hasPermission
-  }), [user, token, loading, login, register, loginWithGoogle, logout, hasRole, hasPermission]);
+    hasPermission,
+  }), [user, token, loading, sessionNotice, clearSessionNotice, login, register, loginWithGoogle, logout, hasRole, hasPermission]);
 
   return (
     <AuthContext.Provider value={value}>

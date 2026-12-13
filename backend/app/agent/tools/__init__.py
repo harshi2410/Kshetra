@@ -14,6 +14,7 @@ from .customer_tools import build_customer_tools
 from .document_tools import build_document_tools
 from .payment_tools import build_payment_tools
 from .project_plot_tools import build_project_plot_tools
+from .land_plan_tools import build_land_plan_tools
 from .tool_utils import init_artifact_bucket
 
 
@@ -23,7 +24,7 @@ def build_all_erp_tools(
     collected_artifacts: Optional[Dict[str, Any]] = None,
 ) -> List[BaseTool]:
     """
-    Build the complete Phase 1 + Phase 2 authorized read-only ERP tool suite
+    Build the complete Phase 1 + Phase 2 + Phase 4 authorized tool suite
     sharing a single request-scoped Session lock and artifact collector.
     """
     artifacts = init_artifact_bucket(collected_artifacts)
@@ -35,6 +36,7 @@ def build_all_erp_tools(
         *build_broker_tools(db=db, auth_context=auth_context, collected_artifacts=artifacts, db_lock=shared_lock),
         *build_document_tools(db=db, auth_context=auth_context, collected_artifacts=artifacts, db_lock=shared_lock),
         *build_cross_entity_tools(db=db, auth_context=auth_context, collected_artifacts=artifacts, db_lock=shared_lock),
+        *build_land_plan_tools(db=db, auth_context=auth_context, collected_artifacts=artifacts, db_lock=shared_lock),
     ]
 
 
@@ -46,4 +48,5 @@ __all__ = [
     "build_broker_tools",
     "build_document_tools",
     "build_cross_entity_tools",
+    "build_land_plan_tools",
 ]

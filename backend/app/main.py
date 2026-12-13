@@ -21,6 +21,8 @@ async def lifespan(app: FastAPI):
         from app.db.init_db import init_db
         init_db()
         logger.info("Database schema initialized and verified successfully.")
+        from app.services.land_plan_service import recover_interrupted_land_plan_jobs
+        recover_interrupted_land_plan_jobs()
     except Exception as e:
         logger.error(f"Error auto-initializing database: {e}")
     yield

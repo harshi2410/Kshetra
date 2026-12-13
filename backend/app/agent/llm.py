@@ -35,11 +35,20 @@ def get_llm_provider_info(
 ) -> LlmProviderInfo:
     """Inspect active LLM configuration without exposing secret keys."""
     provider = (provider_override or settings.AI_PROVIDER or "auto").strip().lower()
+    api_key = (api_key_override or settings.OPENAI_API_KEY or "").strip()
+
+    if provider == "builtin":
+        return LlmProviderInfo(
+            provider="builtin",
+            model="kshetra-deterministic",
+            configured=False,
+            supports_tool_calling=False,
+        )
+
     if provider == "auto":
         provider = "openai"
 
     model = (model_override or settings.AI_MODEL or DEFAULT_OPENAI_MODEL).strip()
-    api_key = (api_key_override or settings.OPENAI_API_KEY or "").strip()
 
     return LlmProviderInfo(
         provider=provider,
@@ -54,6 +63,7 @@ def create_chat_model(
     temperature: float = 0.0,
     model_override: Optional[str] = None,
     api_key_override: Optional[str] = None,
+    provider_override: Optional[str] = None,
     timeout: float = 30.0,
     max_retries: int = 2,
 ) -> BaseChatModel:
@@ -61,8 +71,14 @@ def create_chat_model(
     Construct a LangChain tool-calling chat model from Kshetra settings.
 
     Note: Does NOT execute any network request during construction.
-    Raises LlmConfigurationError cleanly if OPENAI_API_KEY is missing.
+    Raises LlmConfigurationError cleanly if provider is builtin or OPENAI_API_KEY is missing.
     """
+    provider = (provider_override or settings.AI_PROVIDER or "auto").strip().lower()
+    if provider == "builtin":
+        raise LlmConfigurationError(
+            "Built-in deterministic mode is active (AI_PROVIDER=builtin). External LLM is disabled."
+        )
+
     api_key = (api_key_override or settings.OPENAI_API_KEY or "").strip()
     if not api_key:
         raise LlmConfigurationError(

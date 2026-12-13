@@ -111,6 +111,17 @@ def get_authenticated_me(current_user: User = Depends(get_current_user)):
     return {"user": current_user.to_dict()}
 
 
+@router.post("/refresh", response_model=AuthSessionResponse, summary="Refresh signed session token for authenticated user")
+def refresh_access_token(current_user: User = Depends(get_current_user)):
+    token = create_access_token(current_user)
+    return AuthSessionResponse(user=current_user.to_dict(), token=token)
+
+
+@router.post("/logout", summary="Acknowledge user logout")
+def logout_user():
+    return {"success": True}
+
+
 @router.post("/google", response_model=AuthSessionResponse, summary="Authenticate or Register via Google OAuth")
 async def authenticate_google(
     payload: GoogleAuthRequest,

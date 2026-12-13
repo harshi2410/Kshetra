@@ -2,11 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles, X, Send, CheckCircle2, ArrowRight,
-  Settings2, Trash2, Loader2, AlertCircle
+  Settings2, Trash2, Loader2, AlertCircle, Paperclip, Upload
 } from 'lucide-react';
-import aiCopilotService, { getStoredLlmConfig, saveStoredLlmConfig } from '../../services/aiCopilotService';
+import aiCopilotService, {
+  formatCopilotErrorMessage,
+  getStoredLlmConfig,
+  saveStoredLlmConfig,
+} from '../../services/aiCopilotService';
 import { formatCurrency } from '../../utils/formatters';
 import ProjectDraftCard from './ProjectDraftCard';
+import LandPlanReviewCard from './LandPlanReviewCard';
 
 const QUICK_PROMPTS = [
   {
@@ -103,6 +108,8 @@ function StatusPill({ status }) {
 export default function AiCopilotDrawer({ isOpen, onClose }) {
   const navigate = useNavigate();
   const scrollRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const pollTimerRef = useRef(null);
 
   const [messages, setMessages] = useState([
     {
@@ -111,7 +118,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
       text:
         "Hi! I'm **Kshetra AI Copilot**.\n" +
         "Describe a new real-estate project in plain text and I will extract a validated project draft, ask targeted questions for any missing required fields, let you edit & review the draft here, and create the real project only after you explicitly confirm.\n\n" +
-        "You can also ask me anything about your **projects, plot availability/sold status, customers, payments, brokers, or documents**.",
+        "You can also **upload a land-plan PDF or image** for OCR, boundary extraction, and geometry validation, or ask me anything about your **projects, plot availability/sold status, customers, payments, brokers, or documents**.",
     },
   ]);
   const [input, setInput] = useState('');
@@ -119,9 +126,19 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
   const [activeDraft, setActiveDraft] = useState(null);
   const [draftBusyAction, setDraftBusyAction] = useState(null);
   const [draftActionError, setDraftActionError] = useState(null);
+  const [landPlanBusyAction, setLandPlanBusyAction] = useState(null);
+  const [landPlanError, setLandPlanError] = useState(null);
   const [statusInfo, setStatusInfo] = useState({ activeProvider: 'builtin' });
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [llmConfig, setLlmConfig] = useState(() => getStoredLlmConfig());
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -154,6 +171,10 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
         setDraftActionError(null);
       }
 
+      if (res?.landPlanJob) {
+        setLandPlanError(null);
+      }
+
       const mergedData = res.data
         ? {
             ...res.data,
@@ -169,20 +190,25 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
         role: 'assistant',
         text: res.reply || 'Done.',
         intent: res.intent,
+        action: res.action,
         conversationId: res.conversationId || null,
         draft: res.draft || null,
+        landPlanJob: res.landPlanJob || null,
         createdResult: res.createdResult || null,
         data: mergedData,
       };
       setMessages(prev => [...prev, botMsg]);
     } catch (err) {
+      const errorCode = err?.code || (err?.status === 401 ? 'UNAUTHORIZED' : null);
       setMessages(prev => [
         ...prev,
         {
           id: `err_${Date.now()}`,
           role: 'assistant',
           isError: true,
-          text: `Could not reach Kshetra AI backend: ${err.message || 'Unknown error'}. Make sure the FastAPI backend is running.`,
+          errorCode,
+          errorStatus: err?.status,
+          text: formatCopilotErrorMessage(err),
         },
       ]);
     } finally {
@@ -268,9 +294,143 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
     }
   };
 
+  const updateLandPlanMessageJob = (updatedJob) => {
+    if (!updatedJob?.jobId) return;
+    setMessages(prev =>
+      prev.map(m => (m.landPlanJob?.jobId === updatedJob.jobId ? { ...m, landPlanJob: updatedJob } : m))
+    );
+  };
+
+  const pollLandPlanJob = (jobId, attempts = 0) => {
+    if (attempts > 40) return;
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = setTimeout(async () => {
+      try {
+        const latest = await aiCopilotService.getLandPlanJob(jobId);
+        updateLandPlanMessageJob(latest);
+        const terminal = new Set(['awaiting_review', 'completed', 'failed', 'cancelled']);
+        if (!terminal.has(latest?.status)) {
+          pollLandPlanJob(jobId, attempts + 1);
+        }
+      } catch {
+        // stop polling cleanly on error
+      }
+    }, 800);
+  };
+
+  const handleLandPlanFileChange = async (event) => {
+    const file = event.target.files?.[0];
+    if (event.target) event.target.value = '';
+    if (!file || loading) return;
+
+    setLandPlanError(null);
+    setMessages(prev => [
+      ...prev,
+      { id: `u_${Date.now()}`, role: 'user', text: `Uploaded land plan: ${file.name}` },
+    ]);
+    setLoading(true);
+    try {
+      const job = await aiCopilotService.uploadLandPlan({ file });
+      const isDone = new Set(['awaiting_review', 'completed', 'failed', 'cancelled']).has(job?.status);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `lp_${Date.now()}`,
+          role: 'assistant',
+          text: isDone
+            ? `Processed **${file.name}**. Review the extracted metadata, boundary geometry, and validation results below.`
+            : `Your file **${file.name}** has been received. I'm extracting its text, metadata, and boundary geometry.`,
+          landPlanJob: job,
+        },
+      ]);
+      if (!isDone && job?.jobId) {
+        pollLandPlanJob(job.jobId);
+      }
+    } catch (err) {
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          isError: true,
+          errorCode: err?.code,
+          errorStatus: err?.status,
+          text: formatCopilotErrorMessage(err),
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyLandPlanCorrections = async (jobId, expectedRevision, corrections) => {
+    if (landPlanBusyAction) return;
+    setLandPlanBusyAction('saving');
+    setLandPlanError(null);
+    try {
+      const updated = await aiCopilotService.applyLandPlanCorrections(jobId, {
+        expectedRevision,
+        corrections,
+      });
+      updateLandPlanMessageJob(updated);
+    } catch (err) {
+      setLandPlanError(formatCopilotErrorMessage(err));
+    } finally {
+      setLandPlanBusyAction(null);
+    }
+  };
+
+  const handleRetryLandPlan = async (jobId) => {
+    if (landPlanBusyAction) return;
+    setLandPlanBusyAction('retrying');
+    setLandPlanError(null);
+    try {
+      const retried = await aiCopilotService.retryLandPlanJob(jobId);
+      updateLandPlanMessageJob(retried);
+      const isDone = new Set(['awaiting_review', 'completed', 'failed', 'cancelled']).has(retried?.status);
+      if (!isDone) {
+        pollLandPlanJob(jobId);
+      }
+    } catch (err) {
+      setLandPlanError(formatCopilotErrorMessage(err));
+    } finally {
+      setLandPlanBusyAction(null);
+    }
+  };
+
+  const handleCancelLandPlan = async (jobId) => {
+    if (landPlanBusyAction) return;
+    setLandPlanBusyAction('cancelling');
+    setLandPlanError(null);
+    try {
+      const cancelled = await aiCopilotService.cancelLandPlanJob(jobId, 'Cancelled by user in ASK AI drawer');
+      updateLandPlanMessageJob(cancelled);
+    } catch (err) {
+      setLandPlanError(formatCopilotErrorMessage(err));
+    } finally {
+      setLandPlanBusyAction(null);
+    }
+  };
+
+  const handleCompleteLandPlan = async (jobId) => {
+    if (landPlanBusyAction) return;
+    setLandPlanBusyAction('completing');
+    setLandPlanError(null);
+    try {
+      const completed = await aiCopilotService.completeLandPlanJob(jobId);
+      updateLandPlanMessageJob(completed);
+    } catch (err) {
+      setLandPlanError(formatCopilotErrorMessage(err));
+    } finally {
+      setLandPlanBusyAction(null);
+    }
+  };
+
   const handleClearChat = () => {
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     setActiveDraft(null);
     setDraftActionError(null);
+    setLandPlanError(null);
     aiCopilotService.resetConversation();
     setMessages([
       {
@@ -504,7 +664,67 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
                   }}
                 >
                   {isUser ? msg.text : renderFormattedText(msg.text)}
+                  {msg.action === 'PROMPT_LAND_PLAN_UPLOAD' && (
+                    <div style={{ marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--df-accent)',
+                          background: 'var(--df-card-bg)',
+                          color: 'var(--df-accent)',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                        }}
+                      >
+                        <Upload style={{ width: '12px', height: '12px' }} />
+                        Choose Land Plan (PDF / Image)
+                      </button>
+                    </div>
+                  )}
+                  {msg.isError && (msg.errorStatus === 401 || msg.errorCode === 'UNAUTHORIZED' || msg.errorCode === 'AUTH_REQUIRED' || msg.errorCode === 'AUTH_INVALID_TOKEN') && (
+                    <div style={{ marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          navigate('/login');
+                        }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--df-danger)',
+                          background: 'var(--df-card-bg)',
+                          color: 'var(--df-danger)',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Sign in to Kshetra
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {/* Phase 4 Land-Plan Review & Correction Card */}
+                {msg.landPlanJob && (
+                  <LandPlanReviewCard
+                    job={msg.landPlanJob}
+                    busyAction={landPlanBusyAction}
+                    actionError={landPlanError}
+                    onApplyCorrections={handleApplyLandPlanCorrections}
+                    onRetry={handleRetryLandPlan}
+                    onCancel={handleCancelLandPlan}
+                    onComplete={handleCompleteLandPlan}
+                  />
+                )}
 
                 {/* Phase 3 Editable Project Draft Card */}
                 {msg.draft && (
@@ -593,6 +813,37 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif"
+              aria-label="Upload land plan file"
+              data-testid="land-plan-file-input"
+              onChange={handleLandPlanFileChange}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading}
+              title="Upload land-plan PDF or image"
+              aria-label="Upload Land Plan"
+              style={{
+                height: '40px',
+                padding: '0 10px',
+                borderRadius: '8px',
+                border: '1px solid var(--df-border-input)',
+                background: 'var(--df-bg)',
+                color: 'var(--df-text-soft)',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Paperclip style={{ width: '15px', height: '15px' }} />
+            </button>
             <textarea
               rows={2}
               value={input}
