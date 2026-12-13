@@ -15,7 +15,6 @@ import Payments from '../pages/Payments';
 import Documents from '../pages/Documents';
 import Analytics from '../pages/Analytics';
 import Settings from '../pages/Settings';
-import ComponentsShowcase from '../pages/ComponentsShowcase';
 
 export default function AppRoutes() {
   return (
@@ -24,7 +23,6 @@ export default function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/components" element={<ComponentsShowcase />} />
 
       {/* Protected App Shell Layout Routes */}
       <Route element={<ProtectedRoute><ContentLayout /></ProtectedRoute>}>

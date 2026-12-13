@@ -26,8 +26,8 @@ export default function Payments() {
     const initialList = plotService.getAllCustomers();
     return {
       customerId: initialList[0]?.id || 'cust_001',
-      customerName: initialList[0]?.name || 'Rajesh Sharma',
-      projectId: initialList[0]?.projectId || projectsData[0]?.id || 'proj_001',
+      customerName: initialList[0]?.name || '',
+      projectId: initialList[0]?.projectId || projectsData[0]?.id || '',
       plotId: initialList[0]?.assignedPlots?.[0] || 'P-01',
       amount: '',
       type: 'Down Payment (50%)',
@@ -177,7 +177,7 @@ export default function Payments() {
             </span>
           </div>
           <p style={{ fontSize: '0.76rem', color: 'var(--df-text-muted)', marginTop: '3px', margin: 0 }}>
-            Track real estate inflows, token advances, installment schedules, bank transactions, and instant receipt issuance.
+            Inflows, token advances, installments &amp; receipts.
           </p>
         </div>
 

@@ -632,7 +632,68 @@ def run_kshetra_agent(
         collected_artifacts=collected_artifacts,
         conversation_id=conv_id,
     )
-    prior_context = store.get_context(auth_context.user_id, conv_id)
+    prior_context = dict(store.get_context(auth_context.user_id, conv_id) or {})
+    if not prior_context.get("activeProject"):
+        active_lp = land_plan_service_instance.get_latest_job_for_conversation(db, auth_context, conv_id)
+        if active_lp and active_lp.project_id:
+            prior_context["activeProject"] = {"id": active_lp.project_id}
+
+    def _try_deterministic_fallback(reason: str, *, mode_label: str) -> Optional[AgentRunResult]:
+        if predicted_mode == "project_creation":
+            return None
+        fresh = init_artifact_bucket()
+        collected_artifacts.clear()
+        collected_artifacts.update(fresh)
+        fallback_res = run_deterministic_erp_fallback(
+            user_message=clean_msg,
+            tools=tools,
+            collected_artifacts=collected_artifacts,
+            llm_error_reason=reason,
+            follow_up_context=prior_context,
+        )
+        if fallback_res is None:
+            return None
+        updated_ctx = build_follow_up_context(
+            prior_context=prior_context,
+            artifacts=collected_artifacts,
+            tool_trace=fallback_res["tool_trace"],
+        )
+        store.append_turn(
+            user_id=auth_context.user_id,
+            conversation_id=conv_id,
+            user_message=HumanMessage(content=clean_msg),
+            assistant_message=AIMessage(content=fallback_res["reply"]),
+            context_update=updated_ctx,
+        )
+        log_agent_event(
+            stage="final_response",
+            status="ok",
+            conversation_id=conv_id,
+            duration_ms=(time.perf_counter() - t_start) * 1000.0,
+            extra={"intent": fallback_res["intent"], "mode": mode_label},
+        )
+        return AgentRunResult(
+            reply=fallback_res["reply"],
+            conversation_id=conv_id,
+            intent=fallback_res["intent"],
+            projects=collected_artifacts.get("projects", []),
+            plots=collected_artifacts.get("plots", []),
+            tool_calls=fallback_res["tool_trace"],
+            customers=collected_artifacts.get("customers", []),
+            bookings=collected_artifacts.get("bookings", []),
+            payments=collected_artifacts.get("payments", []),
+            brokers=collected_artifacts.get("brokers", []),
+            documents=collected_artifacts.get("documents", []),
+            sources=collected_artifacts.get("sources", []),
+            metrics=collected_artifacts.get("metrics", {}),
+            warnings=collected_artifacts.get("warnings", []),
+            calculation_details=collected_artifacts.get("calculationDetails", []),
+            follow_up_context=updated_ctx,
+            land_plan_job=collected_artifacts.get("landPlanJob"),
+            generated_layout=collected_artifacts.get("generatedLayout"),
+            execution_id=exec_id,
+            action=fallback_res["action"],
+        )
 
     log_agent_event(
         stage="intent_identified",
@@ -652,55 +713,9 @@ def run_kshetra_agent(
         except LlmConfigurationError as exc:
             llm_config_err = str(exc)
             if predicted_mode != "project_creation":
-                fallback_res = run_deterministic_erp_fallback(
-                    user_message=clean_msg,
-                    tools=tools,
-                    collected_artifacts=collected_artifacts,
-                    llm_error_reason=llm_config_err,
-                    follow_up_context=prior_context,
-                )
-                if fallback_res is not None:
-                    updated_ctx = build_follow_up_context(
-                        prior_context=prior_context,
-                        artifacts=collected_artifacts,
-                        tool_trace=fallback_res["tool_trace"],
-                    )
-                    store.append_turn(
-                        user_id=auth_context.user_id,
-                        conversation_id=conv_id,
-                        user_message=HumanMessage(content=clean_msg),
-                        assistant_message=AIMessage(content=fallback_res["reply"]),
-                        context_update=updated_ctx,
-                    )
-                    log_agent_event(
-                        stage="final_response",
-                        status="ok",
-                        conversation_id=conv_id,
-                        duration_ms=(time.perf_counter() - t_start) * 1000.0,
-                        extra={"intent": fallback_res["intent"], "mode": "deterministic_fallback"},
-                    )
-                    return AgentRunResult(
-                        reply=fallback_res["reply"],
-                        conversation_id=conv_id,
-                        intent=fallback_res["intent"],
-                        projects=collected_artifacts.get("projects", []),
-                        plots=collected_artifacts.get("plots", []),
-                        tool_calls=fallback_res["tool_trace"],
-                        customers=collected_artifacts.get("customers", []),
-                        bookings=collected_artifacts.get("bookings", []),
-                        payments=collected_artifacts.get("payments", []),
-                        brokers=collected_artifacts.get("brokers", []),
-                        documents=collected_artifacts.get("documents", []),
-                        sources=collected_artifacts.get("sources", []),
-                        metrics=collected_artifacts.get("metrics", {}),
-                        warnings=collected_artifacts.get("warnings", []),
-                        calculation_details=collected_artifacts.get("calculationDetails", []),
-                        follow_up_context=updated_ctx,
-                        land_plan_job=collected_artifacts.get("landPlanJob"),
-                        generated_layout=collected_artifacts.get("generatedLayout"),
-                        execution_id=exec_id,
-                        action=fallback_res["action"],
-                    )
+                fb_res = _try_deterministic_fallback(llm_config_err, mode_label="deterministic_fallback")
+                if fb_res is not None:
+                    return fb_res
                 return AgentRunResult(
                     reply=(
                         f"{llm_config_err}\n\n"
@@ -794,6 +809,12 @@ def run_kshetra_agent(
         initial_state,
         config={"recursion_limit": max_iterations * 2 + 4},
     )
+
+    state_err = str(final_state.get("error") or "")
+    if state_err.startswith("LLM_"):
+        runtime_fb = _try_deterministic_fallback(state_err, mode_label="deterministic_runtime_fallback")
+        if runtime_fb is not None:
+            return runtime_fb
 
     all_messages = final_state.get("messages") or []
     new_messages = all_messages[len(prior_messages) :]

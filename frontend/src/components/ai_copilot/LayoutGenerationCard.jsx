@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -51,16 +51,32 @@ export default function LayoutGenerationCard({
   const [showConstraints, setShowConstraints] = useState(false);
   const [syncToInventory, setSyncToInventory] = useState(false);
 
+  const layoutKey = `${layout?.layoutId || ''}:${layout?.revision || ''}:${layout?.selectedAlternativeId || ''}`;
+  const prevLayoutKeyRef = useRef(layoutKey);
+
   useEffect(() => {
-    const nextId = layout?.selectedAlternativeId || alternatives[0]?.alternativeId || null;
-    setActiveAltId(nextId);
-    setSelectedPlot(null);
-    setZoom(1);
-  }, [layout?.layoutId, layout?.revision, layout?.selectedAlternativeId, alternatives]);
+    if (prevLayoutKeyRef.current !== layoutKey) {
+      prevLayoutKeyRef.current = layoutKey;
+      const nextId = layout?.selectedAlternativeId || alternatives[0]?.alternativeId || null;
+      setActiveAltId(nextId);
+      setSelectedPlot(null);
+      setZoom(1);
+    }
+  }, [layoutKey, layout?.selectedAlternativeId, alternatives]);
 
   const activeAlt = useMemo(() => {
     return alternatives.find((a) => a.alternativeId === activeAltId) || alternatives[0] || null;
   }, [alternatives, activeAltId]);
+
+  const renderedSvgHtml = useMemo(() => {
+    if (!activeAlt?.svgContent) return null;
+    return {
+      __html: activeAlt.svgContent.replace(
+        /<svg/i,
+        '<svg style="width:100%;height:100%;display:block;"'
+      ),
+    };
+  }, [activeAlt?.svgContent]);
 
   if (!layout) return null;
 
@@ -83,9 +99,15 @@ export default function LayoutGenerationCard({
   );
 
   const handleSvgClick = (event) => {
-    const group = event.target?.closest?.('[data-plot-number]');
-    if (!group) return;
-    const plotNum = group.getAttribute('data-plot-number');
+    let el = event.target;
+    while (el && el !== event.currentTarget) {
+      if (el.getAttribute && el.getAttribute('data-plot-number')) {
+        break;
+      }
+      el = el.parentNode;
+    }
+    const plotNum = el && el.getAttribute ? el.getAttribute('data-plot-number') : null;
+    if (!plotNum) return;
     const found = (activeAlt?.plotGeometries || []).find(
       (p) => String(p.plotNumber).toUpperCase() === String(plotNum).toUpperCase()
     );
@@ -319,12 +341,7 @@ export default function LayoutGenerationCard({
                 minWidth: '100%',
                 minHeight: '100%',
               }}
-              dangerouslySetInnerHTML={{
-                __html: activeAlt.svgContent.replace(
-                  /<svg/i,
-                  '<svg style="width:100%;height:100%;display:block;"'
-                ),
-              }}
+              dangerouslySetInnerHTML={renderedSvgHtml}
             />
           </div>
           <div style={{ fontSize: '10px', color: 'var(--df-text-muted)' }}>

@@ -13,9 +13,13 @@ import plotService from '../../services/plotService';
 beforeEach(() => {
   localStorage.clear();
   plotService.reset();
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+});
 
 describe('Customer -> Payment Synchronization', () => {
   it('shows a newly added customer (without initial payment) in Payments awaiting bar and Record Payment dropdown', () => {
@@ -227,7 +231,7 @@ describe('Customer -> Payment Synchronization', () => {
     );
     expect(screen.getByText(/No payments recorded for Empty Meadow yet/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Record Payment/i }));
-    expect(screen.queryByRole('option', { name: /Rajesh Sharma/i })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Aarav Deshmukh/i })).toBeNull();
     expect(screen.queryByRole('option', { name: /Rohan Joshi/i })).toBeNull();
     unmountEmpty();
 
@@ -236,12 +240,12 @@ describe('Customer -> Payment Synchronization', () => {
       <ProjectPayments project={{ id: 'proj_custom', name: 'Custom Heights' }} />
     );
     expect(screen.getByText('Rohan Joshi')).toBeTruthy();
-    expect(screen.queryByText('Rajesh Sharma')).toBeNull();
+    expect(screen.queryByText('Aarav Deshmukh')).toBeNull();
     const mapBadgeLink = screen.getByRole('link', { name: /Plot P-88/i });
     expect(mapBadgeLink.getAttribute('href')).toBe('/projects/proj_custom/layout?plot=P-88');
     fireEvent.click(screen.getByRole('button', { name: /Record Payment/i }));
     expect(screen.getByRole('option', { name: /Rohan Joshi/i })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /Rajesh Sharma/i })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Aarav Deshmukh/i })).toBeNull();
     unmountCustomPay();
 
     // proj_custom Customers ONLY shows Rohan Joshi & links directly to proj_custom map
@@ -249,7 +253,7 @@ describe('Customer -> Payment Synchronization', () => {
       <ProjectCustomers project={{ id: 'proj_custom', name: 'Custom Heights' }} />
     );
     expect(screen.getByText('Rohan Joshi')).toBeTruthy();
-    expect(screen.queryByText('Rajesh Sharma')).toBeNull();
+    expect(screen.queryByText('Aarav Deshmukh')).toBeNull();
     const custMapLink = screen.getByRole('link', { name: /P-88/i });
     expect(custMapLink.getAttribute('href')).toBe('/projects/proj_custom/layout?plot=P-88');
     unmountCustomCust();
@@ -257,12 +261,12 @@ describe('Customer -> Payment Synchronization', () => {
     // Outside Payments shows ALL projects & lets user filter by project
     render(<Payments />);
     expect(screen.getByText('Rohan Joshi')).toBeTruthy();
-    expect(screen.getAllByText('Rajesh Sharma').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Aarav Deshmukh').length).toBeGreaterThanOrEqual(1);
     const outsidePlotLink = screen.getByRole('link', { name: /Plot P-88/i });
     expect(outsidePlotLink.getAttribute('href')).toBe('/projects/proj_custom/layout?plot=P-88');
 
     fireEvent.change(screen.getByLabelText(/Filter payments by project/i), {
-      target: { value: 'proj_002' },
+      target: { value: 'a1b2c3d4-2222-4000-8000-000000000002' },
     });
     expect(screen.queryByText('Rohan Joshi')).toBeNull();
   });

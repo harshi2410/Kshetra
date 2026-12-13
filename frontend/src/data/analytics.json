@@ -1,81 +1,72 @@
 {
   "overview": {
-    "totalRevenue": 145000000,
-    "totalProjects": 6,
-    "totalPlotsSold": 132,
-    "totalCustomers": 98,
-    "pendingPayments": 8500000,
-    "revenueGrowth": 18.5,
-    "plotsSoldGrowth": 12.3,
-    "avgRealizationPerSqft": 2650,
-    "collectionEfficiency": 94.2
+    "totalRevenue": 24940000,
+    "totalProjects": 3,
+    "totalPlotsSold": 7,
+    "totalCustomers": 6,
+    "pendingPayments": 13955000,
+    "revenueGrowth": 16.4,
+    "plotsSoldGrowth": 11.2,
+    "avgRealizationPerSqft": 2683,
+    "collectionEfficiency": 64.1
   },
   "monthlyRevenue": [
-    { "month": "Jan 2025", "revenue": 8500000, "target": 9000000, "plotsSold": 8 },
-    { "month": "Feb 2025", "revenue": 11200000, "target": 10000000, "plotsSold": 12 },
-    { "month": "Mar 2025", "revenue": 9800000, "target": 10000000, "plotsSold": 10 },
-    { "month": "Apr 2025", "revenue": 13400000, "target": 12000000, "plotsSold": 14 },
-    { "month": "May 2025", "revenue": 12100000, "target": 12000000, "plotsSold": 11 },
-    { "month": "Jun 2025", "revenue": 15600000, "target": 14000000, "plotsSold": 16 },
-    { "month": "Jul 2025", "revenue": 14200000, "target": 14000000, "plotsSold": 13 }
+    { "month": "Feb 2026", "revenue": 3360000, "target": 3000000, "plotsSold": 1 },
+    { "month": "Mar 2026", "revenue": 3360000, "target": 3500000, "plotsSold": 1 },
+    { "month": "Apr 2026", "revenue": 4200000, "target": 4000000, "plotsSold": 1 },
+    { "month": "May 2026", "revenue": 1220000, "target": 1500000, "plotsSold": 1 },
+    { "month": "Jun 2026", "revenue": 840000, "target": 1200000, "plotsSold": 0 },
+    { "month": "Jul 2026", "revenue": 3360000, "target": 3000000, "plotsSold": 1 },
+    { "month": "Aug 2026", "revenue": 3220000, "target": 3200000, "plotsSold": 1 },
+    { "month": "Oct 2026", "revenue": 500000, "target": 1000000, "plotsSold": 0 },
+    { "month": "Nov 2026", "revenue": 4880000, "target": 4500000, "plotsSold": 1 }
   ],
   "plotStatusBreakdown": [
-    { "status": "Sold", "count": 132, "percentage": 43.7 },
-    { "status": "Available", "count": 148, "percentage": 49.0 },
-    { "status": "Blocked", "count": 12, "percentage": 4.0 },
-    { "status": "Reserved", "count": 10, "percentage": 3.3 }
+    { "status": "Sold", "count": 7, "percentage": 23.3 },
+    { "status": "Available", "count": 18, "percentage": 60.0 },
+    { "status": "Reserved", "count": 4, "percentage": 13.3 },
+    { "status": "Blocked", "count": 1, "percentage": 3.3 }
   ],
   "facingDistribution": [
-    { "facing": "East", "count": 110, "revenue": 48000000 },
-    { "facing": "North", "count": 96, "revenue": 44000000 },
-    { "facing": "West", "count": 52, "revenue": 28000000 },
-    { "facing": "South", "count": 44, "revenue": 25000000 }
+    { "facing": "East", "count": 9, "revenue": 12220000 },
+    { "facing": "North", "count": 10, "revenue": 4200000 },
+    { "facing": "West", "count": 6, "revenue": 3360000 },
+    { "facing": "South", "count": 5, "revenue": 0 }
   ],
   "paymentStatus": [
-    { "type": "Completed", "amount": 136500000, "count": 214 },
-    { "type": "Pending", "amount": 8500000, "count": 18 },
-    { "type": "Overdue", "amount": 2100000, "count": 5 }
+    { "type": "Completed", "amount": 24940000, "count": 11 },
+    { "type": "Pending", "amount": 13955000, "count": 5 }
   ],
   "analyticalDocuments": [
     {
       "id": "an_doc_001",
-      "title": "Quarterly Financial Realization & Revenue Audit (Q1 2025)",
+      "title": "Portfolio Collection & Receivable Schedule (FY 2026-27)",
       "category": "Financial Audit",
       "format": "PDF",
-      "fileSize": "3.4 MB",
-      "generatedDate": "2025-01-31",
+      "fileSize": "2.4 MB",
+      "generatedDate": "2026-12-01",
       "status": "Certified",
-      "summary": "Consolidated cash inflows, receivable aging analysis, and revenue recognition across all active plotting layouts."
+      "summary": "Consolidated inflows (₹2.49 Cr collected) and pending milestones (₹1.40 Cr) across all 3 projects."
     },
     {
       "id": "an_doc_002",
-      "title": "UDCPR 2020 Statutory Land Utilization & Open Space Audit",
+      "title": "UDCPR Statutory Land Utilization Summary",
       "category": "Regulatory Compliance",
       "format": "PDF",
-      "fileSize": "4.8 MB",
-      "generatedDate": "2025-02-15",
+      "fileSize": "3.1 MB",
+      "generatedDate": "2026-11-25",
       "status": "Verified",
-      "summary": "Detailed topological subtraction report proving 10% open space, 5% amenity handover, and 9.0M road corridors compliance."
+      "summary": "Open space, amenity handover, and 9.0M internal road compliance across Pune, Nagpur, and Nashik sites."
     },
     {
       "id": "an_doc_003",
-      "title": "Plot Inventory Yield & Velocity Analysis Schedule",
+      "title": "Plot Inventory & Sales Velocity Schedule",
       "category": "Sales Intelligence",
       "format": "XLSX / CSV",
-      "fileSize": "1.8 MB",
-      "generatedDate": "2025-02-28",
+      "fileSize": "1.2 MB",
+      "generatedDate": "2026-12-05",
       "status": "Live Feed",
-      "summary": "Plot-by-plot valuation schedule, price per sqft metrics, corner plot premiums, and days on market velocity."
-    },
-    {
-      "id": "an_doc_004",
-      "title": "Customer Receivable Aging & Payment Milestone Schedule",
-      "category": "Collections & Accounts",
-      "format": "PDF",
-      "fileSize": "2.6 MB",
-      "generatedDate": "2025-03-01",
-      "status": "Certified",
-      "summary": "Milestone-wise installment due tracker with bank transaction references and demand notices."
+      "summary": "30-plot inventory status across Sahyadri Crest, Vindhya Meadows, and Deccan Business Enclave."
     }
   ]
 }

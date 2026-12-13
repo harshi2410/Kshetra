@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Search, Files, Upload, FileText, Download, Tag, CheckCircle2, 
   ShieldCheck, MapPin, Eye, X, Plus, Filter, Lock, Sparkles, Building2, Calendar
 } from 'lucide-react';
 import initialDocuments from '../../data/documents.json';
-import projectsData from '../../data/projects.json';
-import customersData from '../../data/customers.json';
+import initialProjects from '../../data/projects.json';
+import plotService from '../../services/plotService';
+import projectService from '../../services/projectService';
 import { formatDate } from '../../utils/formatters';
 
 const DOCUMENTS_STORAGE_KEY = 'landos_documents_vault';
@@ -34,10 +35,28 @@ export default function Documents() {
   const [documents, setDocuments] = useState(() => {
     try {
       const saved = localStorage.getItem(DOCUMENTS_STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && !parsed.some(d => (d.name || '').includes('Rajesh Sharma'))) {
+          return parsed;
+        }
+        localStorage.removeItem(DOCUMENTS_STORAGE_KEY);
+      }
     } catch (e) {}
     return initialDocuments;
   });
+
+  const [projectsList, setProjectsList] = useState(initialProjects);
+  const [customersList, setCustomersList] = useState(() => plotService.getAllCustomers());
+
+  useEffect(() => {
+    projectService.getProjects().then((list) => {
+      if (Array.isArray(list) && list.length > 0) setProjectsList(list);
+    }).catch(() => {});
+    const sync = () => setCustomersList(plotService.getAllCustomers());
+    window.addEventListener('landos:customers-updated', sync);
+    return () => window.removeEventListener('landos:customers-updated', sync);
+  }, []);
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
@@ -49,14 +68,14 @@ export default function Documents() {
     name: '',
     type: 'Sale Agreement',
     category: 'Customer Agreements',
-    projectId: projectsData[0]?.id || 'proj_001',
+    projectId: initialProjects[0]?.id || '',
     customerId: '',
     plotId: 'P-01',
     fileSize: '2.5 MB',
     fileType: 'PDF',
     status: 'Valid & Verified',
     regNumber: '',
-    subRegistrar: 'Haveli No. 12, Pune',
+    subRegistrar: 'Sub-Registrar Office',
     tags: 'legal, compliance'
   });
 
@@ -64,17 +83,18 @@ export default function Documents() {
     setDocuments(updated);
     try {
       localStorage.setItem(DOCUMENTS_STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('landos:documents-updated', { detail: updated }));
     } catch (e) {}
   };
 
   const getProjectName = (pid) => {
-    const p = projectsData.find(x => x.id === pid);
-    return p ? p.name : 'Pune Green Enclave';
+    const p = projectsList.find(x => x.id === pid);
+    return p ? p.name : 'Project';
   };
 
   const getCustomerName = (cid) => {
     if (!cid) return null;
-    const c = customersData.find(x => x.id === cid);
+    const c = customersList.find(x => x.id === cid);
     return c ? c.name : null;
   };
 
@@ -127,14 +147,14 @@ export default function Documents() {
       name: '',
       type: 'Sale Agreement',
       category: 'Customer Agreements',
-      projectId: projectsData[0]?.id || 'proj_001',
+      projectId: projectsList[0]?.id || '',
       customerId: '',
       plotId: 'P-01',
       fileSize: '2.5 MB',
       fileType: 'PDF',
       status: 'Valid & Verified',
       regNumber: '',
-      subRegistrar: 'Haveli No. 12, Pune',
+      subRegistrar: 'Sub-Registrar Office',
       tags: 'legal, compliance'
     });
   };
@@ -160,7 +180,7 @@ export default function Documents() {
             </span>
           </div>
           <p style={{ fontSize: '0.76rem', color: 'var(--df-text-muted)', marginTop: '3px', margin: 0 }}>
-            Encrypted cloud vault for master CAD layout vectors, UDCPR 2020 sanction orders, MahaRERA certificates, 7/12 extracts, and registered sale deeds.
+            Project approvals, 7/12 extracts, RERA certificates &amp; sale deeds.
           </p>
         </div>
 

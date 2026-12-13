@@ -1,17 +1,25 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Search, UserCheck, Award, Phone, Mail, FileBadge, IndianRupee, TrendingUp, CheckCircle } from 'lucide-react';
-import brokersData from '../../data/brokers.json';
+import plotService from '../../services/plotService';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function Brokers() {
   const [search, setSearch] = useState('');
+  const [brokersData, setBrokersData] = useState(() => plotService.getAllBrokers());
+
+  useEffect(() => {
+    const sync = () => setBrokersData(plotService.getAllBrokers());
+    window.addEventListener('landos:brokers-updated', sync);
+    plotService.syncFromBackend().catch(() => {});
+    return () => window.removeEventListener('landos:brokers-updated', sync);
+  }, []);
 
   const filtered = useMemo(() => {
     return brokersData.filter((b) => {
       const q = search.toLowerCase();
-      return !q || b.name.toLowerCase().includes(q) || b.contactPerson.toLowerCase().includes(q) || b.reraId.toLowerCase().includes(q) || b.phone.includes(q);
+      return !q || (b.name || '').toLowerCase().includes(q) || (b.contactPerson || '').toLowerCase().includes(q) || (b.reraId || '').toLowerCase().includes(q) || (b.phone || '').includes(q);
     });
-  }, [search]);
+  }, [brokersData, search]);
 
   const totalDeals = brokersData.reduce((s, b) => s + (b.totalDeals || 0), 0);
   const totalEarned = brokersData.reduce((s, b) => s + (b.totalEarned || 0), 0);
@@ -38,7 +46,7 @@ export default function Brokers() {
             </span>
           </div>
           <p style={{ fontSize: '12.5px', color: 'var(--df-text-muted)', marginTop: '4px', margin: 0 }}>
-            Manage RERA registrations, deal commissions, sales incentives, and payout reconciliation.
+            RERA partners, deals &amp; commissions.
           </p>
         </div>
 

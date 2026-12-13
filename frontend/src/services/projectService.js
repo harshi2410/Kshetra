@@ -1,8 +1,21 @@
 import initialProjects from '../data/projects.json';
 import { getAuthApiBaseCandidates } from '../auth/googleAuth';
+import storage from '../utils/storage';
 
 const BASE_ROOT_PATHS = getAuthApiBaseCandidates();
 const BASE_PATHS = BASE_ROOT_PATHS.map((base) => `${base}/projects`);
+
+function withOptionalAuthHeaders(options = {}) {
+  const token = storage.getToken();
+  if (!token) return options;
+  return {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      Authorization: `Bearer ${token}`,
+    },
+  };
+}
 
 let cachedWorkingRootPath = null;
 
@@ -18,7 +31,7 @@ async function apiFetchRoot(path = '', options = {}) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(`${basePath}${path}`, {
-        ...options,
+        ...withOptionalAuthHeaders(options),
         signal: controller.signal
       });
       clearTimeout(timeoutId);
@@ -49,7 +62,7 @@ async function apiFetch(path = '', options = {}) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(`${basePath}${path}`, {
-        ...options,
+        ...withOptionalAuthHeaders(options),
         signal: controller.signal
       });
       clearTimeout(timeoutId);
@@ -74,8 +87,10 @@ function loadProjectsFromStorage() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      // Invalidate old legacy mock data (proj_001 etc.) so real backend data overrides it
-      const hasLegacyMock = Array.isArray(parsed) && parsed.some(p => p.id && String(p.id).startsWith('proj_00'));
+      // Invalidate old legacy mock/test data so structured projects override it
+      const hasLegacyMock = Array.isArray(parsed) && parsed.some(
+        p => (p.id && String(p.id).startsWith('proj_00')) || p.name === '12-Stage Test Township'
+      );
       if (!hasLegacyMock) {
         return parsed;
       }

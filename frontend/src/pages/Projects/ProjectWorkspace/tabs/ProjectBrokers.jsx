@@ -1,21 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import plotService from '../../../../services/plotService';
-import brokersData from '../../../../data/brokers.json';
-import paymentsData from '../../../../data/payments.json';
 import { formatCurrency } from '../../../../utils/formatters';
 import { cardStyle, cardHeaderStyle, cardTitleStyle, thStyle, tdStyle } from '../../components/dCardStyles';
 
 export default function ProjectBrokers({ project }) {
   const [plots, setPlots] = useState([]);
-  useEffect(() => { plotService.getPlotsByProject(project.id).then(setPlots); }, [project.id]);
+  const [brokersList, setBrokersList] = useState(() => plotService.getAllBrokers());
+  const [paymentsList, setPaymentsList] = useState(() => plotService.getAllPayments());
+  useEffect(() => {
+    plotService.getPlotsByProject(project.id).then(setPlots);
+    const sync = () => {
+      setBrokersList(plotService.getAllBrokers());
+      setPaymentsList(plotService.getAllPayments());
+    };
+    window.addEventListener('landos:brokers-updated', sync);
+    window.addEventListener('landos:payments-updated', sync);
+    return () => {
+      window.removeEventListener('landos:brokers-updated', sync);
+      window.removeEventListener('landos:payments-updated', sync);
+    };
+  }, [project.id]);
 
   const brokerIds = [...new Set(plots.map(p => p.brokerId).filter(Boolean))];
-  const brokers = brokersData.filter(b => brokerIds.includes(b.id));
+  const brokers = brokersList.filter(b => brokerIds.includes(b.id));
 
   const getDeals = (bid) => plots.filter(p => p.brokerId === bid && p.status === 'Sold').length;
   const getRevenue = (bid) => plots.filter(p => p.brokerId === bid && p.status === 'Sold').reduce((s, p) => s + p.price, 0);
   const getCommission = (bid, rate) => getRevenue(bid) * (rate / 100);
-  const getPaid = (bid) => paymentsData.filter(p => p.brokerId === bid && p.projectId === project.id && p.status === 'Completed').reduce((s, p) => s + p.amount, 0);
+  const getPaid = (bid) => paymentsList.filter(p => p.brokerId === bid && p.projectId === project.id && p.status === 'Completed').reduce((s, p) => s + p.amount, 0);
 
   return (
     <div style={cardStyle} className="mobile-card-compact">

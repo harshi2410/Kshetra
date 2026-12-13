@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, 
   XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid 
@@ -8,7 +8,9 @@ import {
   Layers, ArrowUpRight, DollarSign, Activity, FileSpreadsheet, Calendar, ShieldCheck
 } from 'lucide-react';
 import analyticsData from '../../data/analytics.json';
-import projectsData from '../../data/projects.json';
+import initialProjects from '../../data/projects.json';
+import plotService from '../../services/plotService';
+import projectService from '../../services/projectService';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 const STATUS_COLORS = { Sold: '#9f1239', Available: '#16a34a', Blocked: '#dc2626', Reserved: '#d97706' };
@@ -19,9 +21,30 @@ export default function Analytics() {
   const [selectedAuditDoc, setSelectedAuditDoc] = useState(null);
   const [isGeneratingAudit, setIsGeneratingAudit] = useState(false);
   const [auditDocs, setAuditDocs] = useState(() => analyticsData.analyticalDocuments || []);
+  const [projectsData, setProjectsData] = useState(initialProjects);
+  const [paymentsData, setPaymentsData] = useState(() => plotService.getAllPayments());
 
-  const totalRevenue = analyticsData.monthlyRevenue?.reduce((s, d) => s + d.revenue, 0) || 84800000;
-  const targetRevenue = analyticsData.monthlyRevenue?.reduce((s, d) => s + d.target, 0) || 83000000;
+  useEffect(() => {
+    projectService.getProjects().then((list) => {
+      if (Array.isArray(list) && list.length > 0) setProjectsData(list);
+    }).catch(() => {});
+    const sync = () => setPaymentsData(plotService.getAllPayments());
+    window.addEventListener('landos:payments-updated', sync);
+    return () => window.removeEventListener('landos:payments-updated', sync);
+  }, []);
+
+  const totalRevenue = useMemo(
+    () => paymentsData.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0),
+    [paymentsData]
+  );
+  const totalPending = useMemo(
+    () => paymentsData.filter(p => p.status === 'Pending' || p.status === 'Overdue').reduce((s, p) => s + Number(p.amount || 0), 0),
+    [paymentsData]
+  );
+  const targetRevenue = analyticsData.monthlyRevenue?.reduce((s, d) => s + d.target, 0) || totalRevenue || 1;
+  const collectionEfficiency = totalRevenue + totalPending > 0
+    ? ((totalRevenue / (totalRevenue + totalPending)) * 100).toFixed(1)
+    : '0.0';
 
   const handleGenerateAuditReport = () => {
     setIsGeneratingAudit(true);
@@ -59,11 +82,11 @@ export default function Analytics() {
               Executive Portfolio Analytics & Intelligence
             </h1>
             <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', background: 'var(--df-accent-soft)', color: 'var(--df-accent)', border: '1px solid rgba(159,18,57,0.25)' }}>
-              FY 2024-25 Real-Time
+              FY 2026-27 Live
             </span>
           </div>
           <p style={{ fontSize: '0.76rem', color: 'var(--df-text-muted)', marginTop: '3px', margin: 0 }}>
-            Real-time cash inflow realization, plot sales velocity, statutory land utilization, and downloadable audit reports.
+            Collections, plot sales velocity &amp; audit reports.
           </p>
         </div>
 
@@ -94,7 +117,7 @@ export default function Analytics() {
           { label: 'Total Revenue YTD', value: formatCurrency(totalRevenue), color: 'var(--df-success)' },
           { label: 'Target Realization', value: `${((totalRevenue / targetRevenue) * 100).toFixed(1)}%`, color: 'var(--df-accent)' },
           { label: 'Active Projects', value: `${projectsData.length} Sites`, color: 'var(--df-text)' },
-          { label: 'Collection Efficiency', value: `${analyticsData.overview?.collectionEfficiency || 94.2}%`, color: 'var(--df-success)' },
+          { label: 'Collection Efficiency', value: `${collectionEfficiency}%`, color: 'var(--df-success)' },
         ].map((k, i) => (
           <div
             key={i}

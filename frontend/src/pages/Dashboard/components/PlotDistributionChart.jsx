@@ -5,12 +5,7 @@ import { cardStyle, cardHeaderStyle, cardTitleStyle } from './dCardStyles';
 const COLORS = { Sold: '#7A1E3A', Available: '#15803d', Blocked: '#b91c1c', Reserved: '#d97706' };
 
 export default function PlotDistributionChart({ data }) {
-  const plotData = data || [
-    { status: 'Sold',      count: 132, percentage: 43.7 },
-    { status: 'Available', count: 148, percentage: 49.0 },
-    { status: 'Blocked',   count: 12,  percentage: 4.0  },
-    { status: 'Reserved',  count: 10,  percentage: 3.3  },
-  ];
+  const plotData = data || [];
   const total = plotData.reduce((s, d) => s + d.count, 0);
 
   return (

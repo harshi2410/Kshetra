@@ -23,7 +23,7 @@ export default function Customers() {
     city: 'Pune',
     address: '',
     pan: '',
-    projectId: projectsData[0]?.id || 'proj_001',
+    projectId: projectsData[0]?.id || '',
     plotNo: '',
     initialPayment: '',
     paymentType: 'Token Advance (10%)',
@@ -133,7 +133,7 @@ export default function Customers() {
       city: 'Pune',
       address: '',
       pan: '',
-      projectId: projects[0]?.id || 'proj_001',
+      projectId: projects[0]?.id || '',
       plotNo: '',
       initialPayment: '',
       paymentType: 'Token Advance (10%)',
@@ -163,7 +163,7 @@ export default function Customers() {
             </span>
           </div>
           <p style={{ fontSize: '12.5px', color: 'var(--df-text-muted)', marginTop: '4px', margin: 0 }}>
-            Track property allotments, KYC compliance, customer investments, and contact schedules.
+            Allotments, KYC status &amp; buyer investments.
           </p>
         </div>
 

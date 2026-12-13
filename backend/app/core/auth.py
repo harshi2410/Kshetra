@@ -204,6 +204,20 @@ def get_current_user(
     return user
 
 
+def get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    """Resolve authenticated User when Bearer credentials are provided; otherwise return None."""
+    if not credentials or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        claims = verify_access_token(credentials.credentials.strip())
+    except ValueError:
+        return None
+    return db.query(User).filter(User.id == claims["sub"]).first()
+
+
 def build_trusted_auth_context(user: User) -> TrustedAuthContext:
     """
     Construct server-trusted auth context strictly from the verified database User.

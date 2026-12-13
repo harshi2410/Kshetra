@@ -16,24 +16,24 @@ import LayoutGenerationCard from './LayoutGenerationCard';
 
 const QUICK_PROMPTS = [
   {
-    label: 'Draft Nagpur project',
-    prompt: 'Create a residential project called Green Valley in Nagpur with 5 acres of land and 120 plots',
+    label: 'Draft Pune project',
+    prompt: 'Create a residential project called Sahyadri Enclave in Pune with 4 acres and 80 plots',
   },
   {
     label: 'Generate 2D layout',
-    prompt: 'I want to generate a residential layout for this land. Use the uploaded boundary, apply the applicable planning norms, create plots with internal roads, and show me the layout.',
+    prompt: 'Generate a residential layout using the uploaded boundary and planning norms.',
   },
   {
-    label: 'List all my projects',
+    label: 'List projects',
     prompt: 'Show all my projects and plot inventory summary',
   },
   {
-    label: 'Check if plot P-01 is sold',
-    prompt: 'Is plot P-01 sold? Show full plot and buyer details',
+    label: 'Plot P-01 status',
+    prompt: 'Is plot P-01 sold? Show plot and buyer details',
   },
   {
-    label: 'Customer Rajesh Sharma',
-    prompt: 'Tell me all customer details for Rajesh Sharma',
+    label: 'Customer Aarav Deshmukh',
+    prompt: 'Show customer details for Aarav Deshmukh',
   },
   {
     label: 'Pending payments',
@@ -120,10 +120,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
     {
       id: 'welcome',
       role: 'assistant',
-      text:
-        "Hi! I'm **Kshetra AI Copilot**.\n" +
-        "Describe a new real-estate project in plain text and I will extract a validated project draft, ask targeted questions for any missing required fields, let you edit & review the draft here, and create the real project only after you explicitly confirm.\n\n" +
-        "You can also **upload a land-plan PDF or image** for OCR, boundary extraction, and geometry validation, or ask me anything about your **projects, plot availability/sold status, customers, payments, brokers, or documents**.",
+      text: "Hi! I'm **Kshetra AI**. Describe a project, upload a land plan, or ask about plots, customers, and payments.",
     },
   ]);
   const [input, setInput] = useState('');
@@ -555,7 +552,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
       {
         id: `welcome_${Date.now()}`,
         role: 'assistant',
-        text: "Chat cleared. Describe a new project to start a draft, or ask any question about your ERP!",
+        text: "Chat cleared. How can I help?",
       },
     ]);
   };
@@ -613,7 +610,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
                 </span>
               </div>
               <div style={{ fontSize: '10.5px', color: 'rgba(255, 255, 255, 0.85)' }}>
-                Create projects & query plots, customers, CRM
+                Projects, layouts &amp; CRM
               </div>
             </div>
           </div>
@@ -987,7 +984,7 @@ export default function AiCopilotDrawer({ isOpen, onClose }) {
                   handleSend();
                 }
               }}
-              placeholder="Describe a project (area, city, plot size...) or ask about plots, customers, payments…"
+              placeholder="Describe a project or ask about plots, customers, payments…"
               style={{
                 flex: 1,
                 resize: 'none',

@@ -20,7 +20,13 @@ export default function ProjectDocuments({ project }) {
   const [documents, setDocuments] = useState(() => {
     try {
       const saved = localStorage.getItem(DOCUMENTS_STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && !parsed.some(d => (d.name || '').includes('Rajesh Sharma'))) {
+          return parsed;
+        }
+        localStorage.removeItem(DOCUMENTS_STORAGE_KEY);
+      }
     } catch (e) {}
     return initialDocuments;
   });
@@ -45,86 +51,13 @@ export default function ProjectDocuments({ project }) {
     setDocuments(updated);
     try {
       localStorage.setItem(DOCUMENTS_STORAGE_KEY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('landos:documents-updated', { detail: updated }));
     } catch (e) {}
   };
 
   const projectDocs = useMemo(() => {
-    const list = documents.filter(d => d.projectId === project.id);
-    if (list.length > 0) return list;
-    return [
-      {
-        id: `doc_proj_${project.id}_1`,
-        name: `Master CAD Vector Layout Plan (UDCPR Sanctioned) — ${project.name}`,
-        type: 'Layout Plan',
-        category: 'Technical CAD & Blueprint',
-        projectId: project.id,
-        fileSize: '16.4 MB',
-        fileType: 'DXF / DWG',
-        uploadedAt: '2024-01-12T08:00:00Z',
-        status: 'Approved & Locked',
-        regNumber: 'PMC/BP/2024/0918',
-        subRegistrar: 'Town Planning Dept, Pune',
-        tags: ['autocad', 'udcpr compliant', 'sanctioned layout']
-      },
-      {
-        id: `doc_proj_${project.id}_2`,
-        name: `MahaRERA Project Registration Certificate — ${project.name}`,
-        type: 'RERA Certificate',
-        category: 'Planning & Approvals',
-        projectId: project.id,
-        fileSize: '1.4 MB',
-        fileType: 'PDF',
-        uploadedAt: '2024-01-10T08:00:00Z',
-        status: 'Valid',
-        regNumber: 'P52100049281',
-        subRegistrar: 'MahaRERA Authority',
-        tags: ['maharera', 'legal sanction']
-      },
-      {
-        id: `doc_proj_${project.id}_3`,
-        name: `Non-Agricultural (NA 44) Sub-Division Order — ${project.name}`,
-        type: 'NA Order',
-        category: 'Land Titles & 7/12',
-        projectId: project.id,
-        fileSize: '4.1 MB',
-        fileType: 'PDF',
-        uploadedAt: '2023-11-20T11:00:00Z',
-        status: 'Approved',
-        regNumber: 'REV/NA44/PUN/2023/1842',
-        subRegistrar: 'District Collector Office',
-        tags: ['na order', 'collectorate sanction']
-      },
-      {
-        id: `doc_proj_${project.id}_4`,
-        name: `Consolidated 7/12 Extract (Satbara Utara) & Title Search`,
-        type: '7/12 Extract',
-        category: 'Land Titles & 7/12',
-        projectId: project.id,
-        fileSize: '2.8 MB',
-        fileType: 'PDF',
-        uploadedAt: '2024-01-05T09:00:00Z',
-        status: 'Verified',
-        regNumber: 'GUT-104/1B/PUN',
-        subRegistrar: 'Talathi Office / Mahabhulekh',
-        tags: ['7/12', 'satbara', 'clear title']
-      },
-      {
-        id: `doc_proj_${project.id}_5`,
-        name: `Registered Sale Deed — Rajesh Sharma (Plot P-01)`,
-        type: 'Sale Agreement',
-        category: 'Customer Agreements',
-        projectId: project.id,
-        plotId: 'P-01',
-        fileSize: '3.8 MB',
-        fileType: 'PDF',
-        uploadedAt: '2024-02-14T10:00:00Z',
-        status: 'Signed & Registered',
-        regNumber: 'HAV/4920/2024',
-        subRegistrar: 'Haveli No. 12, Pune',
-        tags: ['sale deed', 'registered', 'allottee copy']
-      }
-    ];
-  }, [documents, project.id, project.name]);
+    return documents.filter(d => d.projectId === project.id);
+  }, [documents, project.id]);
 
   const handleUploadSubmit = (e) => {
     e.preventDefault();
@@ -200,7 +133,13 @@ export default function ProjectDocuments({ project }) {
               </tr>
             </thead>
             <tbody>
-              {projectDocs.map(doc => (
+              {projectDocs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '28px', textAlign: 'center', fontSize: '0.78rem', color: 'var(--df-text-muted)' }}>
+                    No documents uploaded for {project.name} yet.
+                  </td>
+                </tr>
+              ) : projectDocs.map(doc => (
                 <tr key={doc.id}
                   style={{ borderBottom: '1px solid var(--df-border)', transition: 'background-color 0.15s ease' }}
                   onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--df-table-hover)'}

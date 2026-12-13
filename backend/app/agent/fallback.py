@@ -217,9 +217,43 @@ def run_deterministic_erp_fallback(
                 f"Retrieved performance metrics for **{len(brokers)}** authorized broker(s) (deterministic lookup)."
             )
 
-    # 3. Plot lookup (e.g. "is plot P-01 sold", "available plots", "plot A-101")
-    elif re.search(r"\b(available\s+plots?|plot\s+[a-z0-9-]+|plots\s+in)\b", lower):
-        plot_match = re.search(r"\bplot\s+([a-z0-9-]+)\b", text, re.I)
+    # 3. Project list / inventory / count (prioritized above single-plot lookup for "plot inventory" / "all my projects")
+    elif re.search(r"\b(list|show|how\s+many|which|all|my)\b.*\bprojects?\b|\bplot\s+inventory\b", lower):
+        res, tr = _invoke_tool(tools_by_name, "list_projects", {})
+        tool_trace.append(tr)
+        intent = "QUERY_PROJECT"
+        if res.get("error"):
+            reply_lines.append(res.get("message") or f"Project lookup failed ({res['error']}).")
+        else:
+            projects = res.get("projects") or []
+            if not projects:
+                reply_lines.append(
+                    "You currently have **0** projects in your authorized workspace. "
+                    "(For tenant isolation, unassigned or other-workspace projects are hidden. "
+                    "Click **Draft Nagpur project** -> **Confirm & Create Project**, or create a project while signed in.)"
+                )
+            else:
+                names = ", ".join(p.get("name", "Unnamed") for p in projects[:6])
+                tot_plots = sum(int(p.get("totalPlots") or 0) for p in projects)
+                avail_plots = sum(int(p.get("availablePlots") or 0) for p in projects)
+                booked_plots = sum(int(p.get("bookedPlots") or 0) for p in projects)
+                sold_plots = sum(int(p.get("soldPlots") or 0) for p in projects)
+                reply_lines.append(
+                    f"You have **{len(projects)}** authorized project(s): {names}. "
+                    f"Inventory totals: **{tot_plots}** plots (**{avail_plots}** available, "
+                    f"**{booked_plots}** booked, **{sold_plots}** sold)."
+                )
+
+    # 4. Plot lookup (e.g. "is plot P-01 sold", "available plots", "plot A-101")
+    elif re.search(
+        r"\b(available\s+plots?|plot\s+(?!inventory\b|summary\b|details\b|list\b|status\b|count\b|price\b|info\b|size\b|area\b|metrics\b|report\b)[a-z0-9-]+|plots\s+in)\b",
+        lower,
+    ):
+        plot_match = re.search(
+            r"\bplot\s+(?!inventory\b|summary\b|details\b|list\b|status\b|count\b|price\b|info\b|size\b|area\b|metrics\b|report\b)([a-z0-9-]+)\b",
+            text,
+            re.I,
+        )
         if plot_match and "available" not in lower:
             plot_num = plot_match.group(1)
             proj_res, proj_tr = _invoke_tool(tools_by_name, "list_projects", {})
@@ -229,7 +263,10 @@ def run_deterministic_erp_fallback(
             if proj_res.get("error"):
                 reply_lines.append(proj_res.get("message") or f"Plot lookup failed ({proj_res['error']}).")
             elif not projects:
-                reply_lines.append("No authorized projects found to look up that plot.")
+                reply_lines.append(
+                    "No authorized projects were found in your workspace to look up that plot. "
+                    "Create a project first (e.g. **Draft Nagpur project** -> Confirm & Create Project)."
+                )
             else:
                 matched_plot = None
                 for proj in projects:
@@ -272,7 +309,7 @@ def run_deterministic_erp_fallback(
                     f"Found **{len(plots)}** available plot(s) across your authorized projects (deterministic lookup)."
                 )
 
-    # 4. Customer lookup (e.g. "customer details for Rajesh Sharma", "customer Priya")
+    # 5. Customer lookup (e.g. "customer details for Rajesh Sharma", "customer Priya")
     elif re.search(r"\bcustomers?\b", lower):
         cust_match = re.search(r"(?:customer(?:\s+details)?\s+(?:for|named|called)?\s*|about\s+)([a-zA-Z][a-zA-Z\s]{1,50})", text, re.I)
         query_name = cust_match.group(1).strip() if cust_match else ""
@@ -287,7 +324,7 @@ def run_deterministic_erp_fallback(
                 f"Found **{len(custs)}** matching customer record(s) in your authorized workspace (deterministic lookup)."
             )
 
-    # 5. Collection summary
+    # 6. Collection summary
     elif re.search(r"\b(collections?|collection\s+summary|compare\s+project\s+collections)\b", lower):
         res, tr = _invoke_tool(tools_by_name, "compare_project_collections", {})
         tool_trace.append(tr)
@@ -299,23 +336,6 @@ def run_deterministic_erp_fallback(
             reply_lines.append(
                 f"Computed collection summary across **{len(projects)}** authorized project(s) (deterministic lookup)."
             )
-
-    # 6. Project list / inventory / count
-    elif re.search(r"\b(list|show|how\s+many|which|all|my)\b.*\bprojects?\b|\bplot\s+inventory\b", lower):
-        res, tr = _invoke_tool(tools_by_name, "list_projects", {})
-        tool_trace.append(tr)
-        intent = "QUERY_PROJECT"
-        if res.get("error"):
-            reply_lines.append(res.get("message") or f"Project lookup failed ({res['error']}).")
-        else:
-            projects = res.get("projects") or []
-            if not projects:
-                reply_lines.append("You currently have **0** projects in your authorized workspace.")
-            else:
-                names = ", ".join(p.get("name", "Unnamed") for p in projects[:6])
-                reply_lines.append(
-                    f"You have **{len(projects)}** authorized project(s): {names}."
-                )
 
     # 7. Legal / layout documents
     elif re.search(r"\b(legal|rera|layout\s+docs?|documents?)\b", lower):
@@ -358,9 +378,14 @@ def run_deterministic_erp_fallback(
         return None
 
     warnings = list(collected_artifacts.get("warnings") or [])
-    warnings.append(
-        f"Answered via deterministic Kshetra ERP lookup because external LLM is unavailable ({llm_error_reason})."
-    )
+    if "LLM_RATE_LIMIT" in (llm_error_reason or ""):
+        warnings.append(
+            "External OpenAI quota/rate limit reached; handled locally using Kshetra's deterministic engine."
+        )
+    else:
+        warnings.append(
+            f"Answered via deterministic Kshetra engine because external LLM is unavailable ({llm_error_reason})."
+        )
     collected_artifacts["warnings"] = warnings
 
     return {

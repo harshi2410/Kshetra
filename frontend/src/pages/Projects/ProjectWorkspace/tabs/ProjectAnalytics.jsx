@@ -2,7 +2,6 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid } from 'recharts';
 import { FileText, Download, Sparkles, TrendingUp, DollarSign, Layers } from 'lucide-react';
 import plotService from '../../../../services/plotService';
-import initialPayments from '../../../../data/payments.json';
 import { formatCurrency, formatDate } from '../../../../utils/formatters';
 
 const STATUS_COLORS = { Sold: '#9f1239', Available: '#16a34a', Blocked: '#dc2626', Reserved: '#d97706' };
@@ -11,6 +10,7 @@ const fmtL = (v) => v >= 10000000 ? `₹${(v/10000000).toFixed(1)}Cr` : `₹${(v
 
 export default function ProjectAnalytics({ project }) {
   const [plots, setPlots] = useState([]);
+  const [allPayments, setAllPayments] = useState(() => plotService.getAllPayments());
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -18,23 +18,27 @@ export default function ProjectAnalytics({ project }) {
       setPlots(res || []);
       setLoading(false);
     });
+    const sync = () => {
+      setAllPayments(plotService.getAllPayments());
+      plotService.getPlotsByProject(project.id).then(res => setPlots(res || []));
+    };
+    window.addEventListener('landos:payments-updated', sync);
+    window.addEventListener('landos:plots-updated', sync);
+    return () => {
+      window.removeEventListener('landos:payments-updated', sync);
+      window.removeEventListener('landos:plots-updated', sync);
+    };
   }, [project.id]);
 
-  const payments = useMemo(() => {
-    try {
-      const saved = localStorage.getItem('landos_payments_vault');
-      const all = saved ? JSON.parse(saved) : initialPayments;
-      return all.filter(p => p.projectId === project.id);
-    } catch (e) {
-      return initialPayments.filter(p => p.projectId === project.id);
-    }
-  }, [project.id]);
+  const payments = useMemo(
+    () => allPayments.filter(p => p.projectId === project.id),
+    [allPayments, project.id]
+  );
 
   const totalSqft = plots.reduce((s, p) => s + (p.areaSqft || p.area || 0), 0);
   const totalValue = plots.reduce((s, p) => s + (p.price || 0), 0);
   const soldPlots = plots.filter(p => (p.status || '').toUpperCase() === 'SOLD');
-  const soldRevenue = soldPlots.reduce((s, p) => s + (p.price || 0), 0);
-  const collectionsPaid = payments.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0) || soldRevenue * 0.8;
+  const collectionsPaid = payments.filter(p => p.status === 'Completed').reduce((s, p) => s + Number(p.amount || 0), 0);
 
   // Monthly collections distribution
   const monthlyRevenue = [
@@ -48,7 +52,7 @@ export default function ProjectAnalytics({ project }) {
   // Plot status distribution
   const statusDist = ['Sold', 'Available', 'Reserved', 'Blocked'].map(s => ({
     name: s,
-    value: plots.filter(p => (p.status || '').toLowerCase() === s.toLowerCase()).length || (s === 'Available' ? 12 : (s === 'Sold' ? 6 : 1)),
+    value: plots.filter(p => (p.status || '').toLowerCase() === s.toLowerCase()).length,
     fill: STATUS_COLORS[s]
   })).filter(s => s.value > 0);
 
@@ -57,8 +61,8 @@ export default function ProjectAnalytics({ project }) {
     const matching = plots.filter(p => (p.facing || '').toLowerCase() === f.toLowerCase());
     return {
       facing: `${f} Facing`,
-      count: matching.length || (4 - i) * 3,
-      revenue: matching.reduce((s, p) => s + (p.price || 0), 0) || (4 - i) * 3 * 2400000,
+      count: matching.length,
+      revenue: matching.reduce((s, p) => s + (p.price || 0), 0),
       fill: FACING_COLORS[i]
     };
   });
@@ -102,8 +106,8 @@ export default function ProjectAnalytics({ project }) {
         {[
           ['Gross Realization Value', formatCurrency(totalValue), 'var(--df-text)'],
           ['Sold Collections', formatCurrency(collectionsPaid), 'var(--df-success)'],
-          ['Total Plots', `${plots.length || 24} Units`, 'var(--df-text)'],
-          ['Sold Percentage', `${plots.length > 0 ? Math.round((soldPlots.length / plots.length) * 100) : 32}%`, 'var(--df-accent)'],
+          ['Total Plots', `${plots.length} Units`, 'var(--df-text)'],
+          ['Sold Percentage', `${plots.length > 0 ? Math.round((soldPlots.length / plots.length) * 100) : 0}%`, 'var(--df-accent)'],
         ].map(([l, v, c]) => (
           <div key={l} style={{ padding: '12px 14px', background: 'var(--df-card-bg)', border: '1px solid var(--df-card-border)', borderRadius: '6px' }}>
             <div style={{ fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--df-text-muted)', marginBottom: '3px' }}>{l}</div>

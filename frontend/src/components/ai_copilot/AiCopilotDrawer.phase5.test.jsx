@@ -115,6 +115,8 @@ describe('AiCopilotDrawer Phase 5 Autonomous Layout Generation', () => {
       </MemoryRouter>
     );
 
+    await waitFor(() => expect(aiCopilotService.getStatus).toHaveBeenCalled());
+
     const input = screen.getByPlaceholderText(/Describe a project/i);
     fireEvent.change(input, { target: { value: 'Generate a residential layout for Sahyadri Heights' } });
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });

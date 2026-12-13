@@ -131,16 +131,16 @@ export function normalizePlot(raw, projectId = '') {
   }
 
   const customerId = raw.customerId || matchedCustomer?.id || null;
-  const customerName = raw.customerName || raw.activeBooking?.customerName || matchedCustomer?.name || (isSoldOrReserved ? 'Rajesh Sharma' : '');
-  const customerPhone = raw.customerPhone || raw.activeBooking?.customerPhone || matchedCustomer?.phone || (isSoldOrReserved ? '+91 98765 43210' : '');
-  const customerEmail = raw.customerEmail || raw.activeBooking?.customerEmail || matchedCustomer?.email || (isSoldOrReserved ? 'rajesh.sharma@email.com' : '');
-  const customerAddress = matchedCustomer?.address || 'Pune, Maharashtra';
+    const customerName = raw.customerName || raw.activeBooking?.customerName || matchedCustomer?.name || '';
+  const customerPhone = raw.customerPhone || raw.activeBooking?.customerPhone || matchedCustomer?.phone || '';
+  const customerEmail = raw.customerEmail || raw.activeBooking?.customerEmail || matchedCustomer?.email || '';
+  const customerAddress = matchedCustomer?.address || '';
   const customerCity = matchedCustomer?.city || 'Pune';
-  const customerPan = matchedCustomer?.pan || 'ABCDE1234F';
-  const customerAadhar = matchedCustomer?.aadhar || 'XXXX-XXXX-1234';
+  const customerPan = matchedCustomer?.pan || '';
+  const customerAadhar = matchedCustomer?.aadhar || '';
   const agreementStatus = matchedCustomer?.agreementStatus || (status === 'Sold' ? 'Registered Sale Deed' : 'Token Recd & Verified');
   const paymentStatus = matchedCustomer?.paymentStatus || (status === 'Sold' ? '100% Completed' : 'Token Advance Paid');
-  const bookingDate = matchedCustomer?.bookingDate || '2024-03-15';
+  const bookingDate = matchedCustomer?.bookingDate || '';
 
   return {
     id: raw.id || raw.plotId || `plot-${plotNo}`,
@@ -180,7 +180,13 @@ export function normalizePlot(raw, projectId = '') {
 function loadPlots() {
   try {
     const saved = localStorage.getItem(PLOTS_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && !parsed.some(p => p.id === 'plt_001_A01')) {
+        return parsed;
+      }
+      localStorage.removeItem(PLOTS_KEY);
+    }
   } catch (e) {}
   return initialPlots;
 }
@@ -197,7 +203,13 @@ function savePlots(plots) {
 function loadCustomers() {
   try {
     const saved = localStorage.getItem(CUSTOMERS_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && !parsed.some(c => c.name === 'Rajesh Sharma' || c.name === 'Ananya Joshi' || c.name === 'Meera Patil')) {
+        return parsed;
+      }
+      localStorage.removeItem(CUSTOMERS_KEY);
+    }
   } catch (e) {}
   return initialCustomers;
 }
@@ -214,7 +226,13 @@ function saveCustomers(customers) {
 function loadPayments() {
   try {
     const saved = localStorage.getItem(PAYMENTS_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && !parsed.some(p => (p.receipt || '').startsWith('REC-2024-') || p.customerName === 'Meera Patil')) {
+        return parsed;
+      }
+      localStorage.removeItem(PAYMENTS_KEY);
+    }
   } catch (e) {}
   return initialPayments;
 }
@@ -231,7 +249,13 @@ function savePayments(payments) {
 function loadBrokers() {
   try {
     const saved = localStorage.getItem(BROKERS_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && !parsed.some(b => b.name === 'Suresh Realtors' || b.name === 'Mobile Sync Realty')) {
+        return parsed;
+      }
+      localStorage.removeItem(BROKERS_KEY);
+    }
   } catch (e) {}
   return initialBrokers;
 }

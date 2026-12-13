@@ -1,32 +1,57 @@
 [
   {
     "id": "brok_001",
-    "name": "Suresh Realtors",
-    "contactPerson": "Suresh Joshi",
-    "email": "suresh.realtors@email.com",
-    "phone": "+91 98001 12345",
-    "reraId": "A51800012345",
+    "name": "Sahyadri Realty Advisors",
+    "contactPerson": "Vikramaditya Kale",
+    "email": "vikram@sahyadrirealty.in",
+    "phone": "+91 98220 44120",
+    "agency": "Sahyadri Realty Advisors",
+    "reraId": "A52100031045",
     "commission": 2.5,
-    "totalDeals": 14,
-    "totalEarned": 650000,
-    "pendingPayout": 120000,
-    "assignedProjects": ["proj_001", "proj_002"],
+    "totalDeals": 5,
+    "totalEarned": 455000,
+    "pendingPayout": 95000,
+    "assignedProjects": [
+      "a1b2c3d4-1111-4000-8000-000000000001",
+      "a1b2c3d4-3333-4000-8000-000000000003"
+    ],
     "status": "Active",
-    "createdAt": "2024-01-20T08:00:00Z"
+    "createdAt": "2025-11-01T08:00:00Z"
   },
   {
     "id": "brok_002",
-    "name": "Prime Properties",
-    "contactPerson": "Kavita Nair",
-    "email": "prime.prop@email.com",
-    "phone": "+91 99887 65432",
-    "reraId": "A51800067890",
+    "name": "Deccan Estates",
+    "contactPerson": "Anjali Patwardhan",
+    "email": "anjali@deccanestates.in",
+    "phone": "+91 98500 77312",
+    "agency": "Deccan Estates",
+    "reraId": "A52100044190",
     "commission": 2.0,
-    "totalDeals": 8,
-    "totalEarned": 380000,
-    "pendingPayout": 80000,
-    "assignedProjects": ["proj_001"],
+    "totalDeals": 3,
+    "totalEarned": 252000,
+    "pendingPayout": 60000,
+    "assignedProjects": [
+      "a1b2c3d4-1111-4000-8000-000000000001"
+    ],
     "status": "Active",
-    "createdAt": "2024-02-05T08:00:00Z"
+    "createdAt": "2025-12-10T08:00:00Z"
+  },
+  {
+    "id": "brok_003",
+    "name": "Vidarbha Land Partners",
+    "contactPerson": "Siddharth Deshpande",
+    "email": "siddharth@vidarbhaland.in",
+    "phone": "+91 94221 55908",
+    "agency": "Vidarbha Land Partners",
+    "reraId": "A50500029811",
+    "commission": 2.2,
+    "totalDeals": 3,
+    "totalEarned": 158000,
+    "pendingPayout": 40000,
+    "assignedProjects": [
+      "a1b2c3d4-2222-4000-8000-000000000002"
+    ],
+    "status": "Active",
+    "createdAt": "2026-01-20T08:00:00Z"
   }
 ]

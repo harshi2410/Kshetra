@@ -49,7 +49,7 @@ export default function RecentPayments({ payments, customers, projects }) {
                 >
                   <td style={tdStyle}>
                     <div style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--df-text)' }}>
-                      {getName(customers, pay.customerId, 'name')}
+                      {pay.customerName || getName(customers, pay.customerId, 'name')}
                     </div>
                     <div style={{ fontSize: '0.62rem', color: 'var(--df-text-muted)', marginTop: '1px' }}>
                       {pay.type} · {pay.plotId}

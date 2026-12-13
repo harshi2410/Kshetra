@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, MapPin, Building2, Calendar, Clock } from 'lucide-react';
 import plotService from '../../../../services/plotService';
-import paymentsData from '../../../../data/payments.json';
 import { formatCurrency, formatDate } from '../../../../utils/formatters';
 import { cardStyle, cardHeaderStyle, cardTitleStyle, thStyle, tdStyle } from '../../components/dCardStyles';
 
@@ -15,14 +14,35 @@ const statusColor = {
 export default function Overview({ project }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [allPayments, setAllPayments] = useState(() => plotService.getAllPayments());
+  const [allCustomers, setAllCustomers] = useState(() => plotService.getAllCustomers());
 
   useEffect(() => {
     plotService.getProjectStats(project.id).then(s => { setStats(s); setLoading(false); });
+    const sync = () => {
+      setAllPayments(plotService.getAllPayments());
+      setAllCustomers(plotService.getAllCustomers());
+      plotService.getProjectStats(project.id).then(setStats);
+    };
+    window.addEventListener('landos:payments-updated', sync);
+    window.addEventListener('landos:customers-updated', sync);
+    window.addEventListener('landos:plots-updated', sync);
+    return () => {
+      window.removeEventListener('landos:payments-updated', sync);
+      window.removeEventListener('landos:customers-updated', sync);
+      window.removeEventListener('landos:plots-updated', sync);
+    };
   }, [project.id]);
 
-  const recentPayments = paymentsData
+  const recentPayments = allPayments
     .filter(p => p.projectId === project.id)
-    .slice(0, 4);
+    .slice(0, 5);
+
+  const getCustomerName = (pay) => {
+    if (pay.customerName) return pay.customerName;
+    const found = allCustomers.find(c => c.id === pay.customerId);
+    return found ? found.name : (pay.customerId || 'Customer');
+  };
 
   const kpis = stats ? [
     { label: 'Total Plots',    value: stats.total,                         mono: true },
@@ -59,7 +79,7 @@ export default function Overview({ project }) {
               Master Layout Processing Pending
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-              The master layout blueprint file ({project.layoutSource?.fileName || 'layout_master.pdf'}) has been uploaded and queued. Automated vector plot boundary extraction and GIS map alignment will be performed by the Kshetra layout engine in a future step.
+              Layout blueprint ({project.layoutSource?.fileName || 'layout_master.pdf'}) uploaded. Plot extraction pending.
             </div>
           </div>
         </div>
@@ -84,7 +104,7 @@ export default function Overview({ project }) {
               Project Saved as Draft — Layout Blueprint Pending
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--df-text-muted)', marginTop: '2px' }}>
-              This project has been created in DRAFT state without a master layout blueprint. Upload a layout file in Settings or Layout Map to initiate automatic plot parsing.
+              Saved as draft. Upload a layout file in Settings or Layout Map to extract plots.
             </div>
           </div>
         </div>
@@ -156,7 +176,7 @@ export default function Overview({ project }) {
                       onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--df-table-hover)'}
                       onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
-                      <td style={tdStyle}><span style={{ fontSize: '0.77rem', fontWeight: 600, color: 'var(--df-text)' }}>{pay.customerId}</span></td>
+                      <td style={tdStyle}><span style={{ fontSize: '0.77rem', fontWeight: 600, color: 'var(--df-text)' }}>{getCustomerName(pay)}</span></td>
                       <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.72rem' }}>{pay.plotId}</td>
                       <td style={{ ...tdStyle, fontSize: '0.72rem', color: 'var(--df-text-muted)' }}>{pay.type}</td>
                       <td style={{ ...tdStyle, textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, fontSize: '0.78rem' }}>₹{Number(pay.amount).toLocaleString('en-IN')}</td>

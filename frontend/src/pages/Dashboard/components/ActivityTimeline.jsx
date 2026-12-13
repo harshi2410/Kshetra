@@ -1,53 +1,48 @@
-import React from 'react';
-import { CreditCard, FileUp, BookmarkCheck, UserPlus } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { CreditCard, FileUp, BookmarkCheck } from 'lucide-react';
 import { cardStyle, cardHeaderStyle, cardTitleStyle } from './dCardStyles';
 
-const ACTIVITIES = [
-  {
-    id: 'act_1', icon: CreditCard,
-    title: 'Payment Received',
-    desc: '₹5,00,000 down payment — Plot A12, Sunrise Valley',
-    time: '25 min ago',
-    dot: 'var(--df-success)',
-  },
-  {
-    id: 'act_2', icon: FileUp,
-    title: 'Document Uploaded',
-    desc: 'Sale Agreement signed by Rajesh Sharma (PDF 2.4 MB)',
-    time: '1 hr ago',
-    dot: 'var(--df-accent)',
-  },
-  {
-    id: 'act_3', icon: BookmarkCheck,
-    title: 'Plot Reserved',
-    desc: 'Plot C08 in Sunrise Valley reserved for Priya Mehta',
-    time: '3 hr ago',
-    dot: '#d97706',
-  },
-  {
-    id: 'act_4', icon: UserPlus,
-    title: 'Customer Registered',
-    desc: 'Amit Patel registered for Green Meadows Township',
-    time: '5 hr ago',
-    dot: 'var(--df-info, #1d4ed8)',
-  },
-  {
-    id: 'act_5', icon: CreditCard,
-    title: 'Installment Cleared',
-    desc: '₹2,50,000 installment — Plot B07, Green Meadows',
-    time: '7 hr ago',
-    dot: 'var(--df-success)',
-  },
-];
+export default function ActivityTimeline({ payments = [], projects = [], documents = [] }) {
+  const getProjectName = (pid) => projects.find(p => p.id === pid)?.name || 'Project';
 
-export default function ActivityTimeline() {
+  const activities = useMemo(() => {
+    const items = [];
+
+    payments.slice(0, 4).forEach((p) => {
+      const isCompleted = p.status === 'Completed';
+      items.push({
+        id: `pay_${p.id}`,
+        icon: isCompleted ? CreditCard : BookmarkCheck,
+        title: isCompleted ? 'Payment Received' : 'Installment Scheduled',
+        desc: `₹${Number(p.amount || 0).toLocaleString('en-IN')} — ${p.customerName || p.customerId}, Plot ${p.plotNo || p.plotId} (${getProjectName(p.projectId)})`,
+        time: p.paidDate || p.dueDate || 'Recent',
+        dot: isCompleted ? 'var(--df-success)' : '#d97706',
+        sortKey: new Date(p.paidDate || p.createdAt || p.dueDate || 0).getTime(),
+      });
+    });
+
+    documents.slice(0, 2).forEach((d) => {
+      items.push({
+        id: `doc_${d.id}`,
+        icon: FileUp,
+        title: 'Document Verified',
+        desc: `${d.name}${d.fileSize ? ` (${d.fileSize})` : ''}`,
+        time: d.uploadedAt ? new Date(d.uploadedAt).toLocaleDateString('en-IN') : 'Recent',
+        dot: 'var(--df-accent)',
+        sortKey: new Date(d.uploadedAt || 0).getTime(),
+      });
+    });
+
+    return items.sort((a, b) => b.sortKey - a.sortKey).slice(0, 5);
+  }, [payments, projects, documents]);
+
   return (
     <div style={cardStyle}>
       <div style={cardHeaderStyle}>
         <div>
-          <div style={cardTitleStyle}>Live Activity</div>
+          <div style={cardTitleStyle}>Recent Activity</div>
           <div style={{ fontSize: '0.65rem', color: 'var(--df-text-muted)', marginTop: '1px' }}>
-            Recent updates across payments, plots &amp; customers
+            Latest payments &amp; verified documents
           </div>
         </div>
         <span style={{
@@ -58,22 +53,24 @@ export default function ActivityTimeline() {
       </div>
 
       <div style={{ padding: '4px 0' }}>
-        {ACTIVITIES.map((act, i) => {
+        {activities.length === 0 ? (
+          <div style={{ padding: '20px', textAlign: 'center', fontSize: '0.75rem', color: 'var(--df-text-muted)' }}>
+            No recent activity recorded.
+          </div>
+        ) : activities.map((act, i) => {
           const Icon = act.icon;
           return (
             <div key={act.id} style={{ position: 'relative', display: 'flex', gap: '10px', padding: '8px 12px' }}
               onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--df-table-hover)'}
               onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             >
-              {/* Vertical line */}
-              {i < ACTIVITIES.length - 1 && (
+              {i < activities.length - 1 && (
                 <div style={{
                   position: 'absolute', left: '19px', top: '28px', bottom: '-4px',
                   width: '1px', backgroundColor: 'var(--df-border)',
                 }} />
               )}
 
-              {/* Icon dot */}
               <div style={{
                 width: '16px', height: '16px', borderRadius: '50%',
                 backgroundColor: act.dot, display: 'flex', alignItems: 'center',
@@ -83,7 +80,6 @@ export default function ActivityTimeline() {
                 <Icon style={{ width: '9px', height: '9px', color: '#fff', strokeWidth: 2.5 }} />
               </div>
 
-              {/* Content */}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px' }}>
                   <span style={{ fontSize: '0.77rem', fontWeight: 600, color: 'var(--df-text)' }}>

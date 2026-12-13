@@ -761,13 +761,25 @@ class FailingProviderLLM(BaseChatModel):
         raise ConnectionError("Upstream LLM provider 503 unavailable")
 
 
+class QuotaExceededLLM(BaseChatModel):
+    @property
+    def _llm_type(self) -> str:
+        return "quota-exceeded-provider"
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "QuotaExceededLLM":
+        return self
+
+    def _generate(self, messages: List[BaseMessage], stop=None, run_manager=None, **kwargs: Any) -> ChatResult:
+        raise RuntimeError("Error code: 429 - You exceeded your current quota, please check your plan and billing details.")
+
+
 def test_phase6_provider_failure_db_failure_boundary_drift_and_reject(isolated_db, monkeypatch):
     db, TestingSession = isolated_db
     owner, ws = _create_user_with_workspace(db, email="resilience@kshetra.app", ws_role="owner")
-    proj = _create_project(db, workspace_id=ws.id, user_id=owner.id, name="Resilience Park")
+    proj = _create_project(db, workspace_id=ws.id, user_id=owner.id, name="Resilience Park", length_ft=360.0, breadth_ft=240.0)
     auth = build_trusted_auth_context(owner)
 
-    # 1. Runtime LLM provider failure handled cleanly without crashing
+    # 1. Runtime LLM provider failure on open-ended query returns clean error without traceback
     res_fail = run_kshetra_agent(
         db=db,
         auth_context=auth,
@@ -777,6 +789,34 @@ def test_phase6_provider_failure_db_failure_boundary_drift_and_reject(isolated_d
     )
     assert res_fail.error and res_fail.error.startswith("LLM_ERROR")
     assert "Traceback" not in res_fail.reply
+
+    # 1b. Runtime OpenAI 429 quota/rate-limit transparently falls back to deterministic engine for supported ERP & Phase 5 layout workflows
+    conv_store = InMemoryConversationStore()
+    res_proj_q = run_kshetra_agent(
+        db=db,
+        auth_context=auth,
+        user_message="Show all my projects and plot inventory summary",
+        conversation_id="conv_quota_fallback",
+        llm=QuotaExceededLLM(),
+        conversation_store=conv_store,
+    )
+    assert res_proj_q.error is None
+    assert len(res_proj_q.projects) == 1
+    assert "Resilience Park" in res_proj_q.reply
+    assert any("quota" in w.lower() or "rate limit" in w.lower() for w in res_proj_q.warnings)
+
+    res_lyt_q = run_kshetra_agent(
+        db=db,
+        auth_context=auth,
+        user_message="I want to generate a residential layout for this land. Use the uploaded boundary, apply the applicable planning norms, create plots with internal roads, and show me the layout.",
+        conversation_id="conv_quota_fallback",
+        llm=QuotaExceededLLM(),
+        conversation_store=conv_store,
+    )
+    assert res_lyt_q.error is None
+    assert res_lyt_q.intent == "LAYOUT_GENERATED"
+    assert res_lyt_q.generated_layout is not None
+    assert res_lyt_q.generated_layout["projectId"] == proj.id
 
     # 2. Database failure inside tool execution handled cleanly without leaking connection strings
     tools = build_all_erp_tools(db=db, auth_context=auth)
@@ -826,5 +866,86 @@ def test_phase6_provider_failure_db_failure_boundary_drift_and_reject(isolated_d
         )
         assert rej.status_code == 200
         assert rej.json()["status"] == "rejected"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_phase6_manual_project_creation_with_auth_binds_workspace_and_remains_isolated(isolated_db):
+    db, TestingSession = isolated_db
+    owner_a, ws_a = _create_user_with_workspace(db, email="manual_a@kshetra.app", ws_role="owner")
+    owner_b, _ = _create_user_with_workspace(db, email="manual_b@kshetra.app", ws_role="owner")
+    tok_a = create_access_token(owner_a)
+    tok_b = create_access_token(owner_b)
+
+    client = _client_with_db(TestingSession)
+    try:
+        # Authenticated manual creation attaches user's workspace_id cleanly
+        create_auth = client.post(
+            "/api/v1/projects",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={
+                "name": "Manual Auth Meadows",
+                "developer": "Kshetra Dev",
+                "type": "Residential",
+                "landClassification": "N.A. Residential",
+                "state": "Maharashtra",
+                "district": "Pune",
+                "taluka": "Haveli",
+                "cityVillage": "Wagholi",
+                "pincode": "412207",
+                "surveyNumbers": ["12/1"],
+                "grossArea": 2.0,
+                "areaUnit": "Acres",
+                "baseRatePerSqFt": 2500.0,
+            },
+        )
+        assert create_auth.status_code == 201, create_auth.text
+        proj_id = create_auth.json()["id"]
+
+        db.expire_all()
+        proj_row = db.query(Project).filter(Project.id == proj_id).first()
+        assert proj_row.workspace_id == ws_a.id
+        assert proj_row.created_by == owner_a.id
+
+        # Anonymous manual creation remains backward-compatible and stays hidden from AI workspace queries
+        create_anon = client.post(
+            "/api/v1/projects",
+            json={
+                "name": "Legacy Unscoped Parcel",
+                "developer": "Legacy Dev",
+                "type": "Residential",
+                "landClassification": "N.A. Residential",
+                "state": "Maharashtra",
+                "district": "Pune",
+                "taluka": "Haveli",
+                "cityVillage": "Pune",
+                "pincode": "411001",
+                "surveyNumbers": ["99/1"],
+                "grossArea": 1.0,
+                "areaUnit": "Acres",
+                "baseRatePerSqFt": 2000.0,
+            },
+        )
+        assert create_anon.status_code == 201
+
+        # Owner A sees ONLY Manual Auth Meadows via ASK AI
+        chat_a = client.post(
+            "/api/v1/ai-copilot/chat",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={"message": "Show all my projects and plot inventory summary"},
+        )
+        assert chat_a.status_code == 200
+        a_names = [p["name"] for p in chat_a.json()["data"]["projects"]]
+        assert a_names == ["Manual Auth Meadows"]
+
+        # Owner B sees 0 projects with clear workspace explanation
+        chat_b = client.post(
+            "/api/v1/ai-copilot/chat",
+            headers={"Authorization": f"Bearer {tok_b}"},
+            json={"message": "Show all my projects and plot inventory summary"},
+        )
+        assert chat_b.status_code == 200
+        assert chat_b.json()["data"]["projects"] == []
+        assert "authorized workspace" in chat_b.json()["reply"].lower()
     finally:
         app.dependency_overrides.clear()

@@ -405,31 +405,6 @@ export default function ContentLayout() {
         {/* Right controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
 
-          {/* Kshetra AI Copilot Trigger */}
-          <button
-            onClick={() => setIsCopilotOpen(v => !v)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '32px',
-              padding: '0 11px',
-              borderRadius: '999px',
-              border: '1px solid var(--df-accent)',
-              background: isCopilotOpen ? 'var(--df-accent)' : 'var(--df-accent-soft)',
-              color: isCopilotOpen ? '#ffffff' : 'var(--df-accent)',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              transition: 'all 0.15s ease',
-            }}
-            title={isCopilotOpen ? 'Hide Kshetra AI Copilot' : 'Show Kshetra AI Copilot'}
-          >
-            <Sparkles style={{ width: '13px', height: '13px' }} />
-            <span className="hide-on-mobile">Kshetra AI</span>
-          </button>
-
           {/* Theme toggle */}
           <button
             onClick={toggleTheme}

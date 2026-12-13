@@ -9,6 +9,14 @@ from app.schemas.project import (
     PlotBookingCreate, PlotBookingUpdate, PlotBookingResponse
 )
 from app.api.v1.endpoints.ai_pipeline import execute_ai_pipeline_job
+from app.core.auth import (
+    AuthorizationError,
+    build_trusted_auth_context,
+    ensure_personal_workspace_for_user,
+    get_optional_current_user,
+    resolve_workspace_for_project_creation,
+)
+from app.models.user import User
 
 
 from app.services.project_service import project_service_instance
@@ -17,17 +25,38 @@ from app.services.json_store_service import json_store_instance
 router = APIRouter()
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED, summary="Create a new project transactionally in PostgreSQL")
-def create_project(project_in: ProjectCreate, db: Session = Depends(get_db)):
+def create_project(
+    project_in: ProjectCreate,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """
     Creates a new project record.
     Executes an atomic PostgreSQL transaction inserting across 6 normalized tables:
     projects -> project_locations -> project_surveys -> project_commercials -> project_legal -> layout_sources
+    When called with an authenticated Bearer token, attaches the project to the user's verified workspace.
     """
     try:
-        created_project = project_service_instance.create_project(db, project_in)
+        ws_id: Optional[str] = None
+        creator_id: Optional[str] = None
+        if current_user is not None:
+            ensure_personal_workspace_for_user(db, current_user)
+            db.flush()
+            auth_ctx = build_trusted_auth_context(current_user)
+            ws_id = resolve_workspace_for_project_creation(db, auth_ctx)
+            creator_id = current_user.id
+
+        created_project = project_service_instance.create_project(
+            db,
+            project_in,
+            workspace_id=ws_id,
+            created_by=creator_id,
+        )
         if created_project and created_project.get("id"):
             json_store_instance.write_project_snapshot(db, created_project["id"], event="project_created")
         return created_project
+    except AuthorizationError as auth_exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(auth_exc))
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
