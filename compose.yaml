@@ -89,12 +89,12 @@ services:
     ports:
       - "5173:5173"
     environment:
-      # Used only by Vite dev server (Node.js) to proxy /api requests inside Docker network
-      VITE_API_PROXY_TARGET: http://backend:8000
+      # Used only by Vite dev server (Node.js) to proxy /api requests inside Docker network (never exposed to browser)
+      API_PROXY_TARGET: http://backend:8000
       # Browser-visible API base stays relative so requests go through Vite's /api proxy
       VITE_API_BASE_URL: /api/v1
       # Polling ensures Vite detects file saves across Windows host -> Linux container bind mounts
-      VITE_USE_POLLING: "true"
+      USE_POLLING: "true"
       VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     volumes:
       - ./frontend:/app/frontend

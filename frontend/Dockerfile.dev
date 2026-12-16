@@ -5,10 +5,14 @@ WORKDIR /app/frontend
 
 # Install Linux-native Node dependencies using lockfile when available
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then \
-      npm ci --no-audit --no-fund; \
+RUN set -e; \
+    if node -e "const net=require('net'); const s=net.createConnection({host:'http.docker.internal',port:3128,timeout:1000},()=>{s.end();process.exit(0)}); s.on('error',()=>process.exit(1)); s.on('timeout',()=>{s.destroy();process.exit(1)});" 2>/dev/null; then \
+      export http_proxy="http://http.docker.internal:3128" https_proxy="http://http.docker.internal:3128"; \
+    fi; \
+    if [ -f package-lock.json ]; then \
+      npm ci --no-audit --no-fund --fetch-retries=5 --fetch-timeout=60000; \
     else \
-      npm install --no-audit --no-fund; \
+      npm install --no-audit --no-fund --fetch-retries=5 --fetch-timeout=60000; \
     fi
 
 # Copy frontend source (overlaid by bind mount in compose.yaml; node_modules is preserved via volume)

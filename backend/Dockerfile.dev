@@ -8,19 +8,30 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install Linux runtime libraries required by OpenCV, PyMuPDF, and Tesseract OCR
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libglib2.0-0 \
-    libgl1 \
-    libgomp1 \
-    tesseract-ocr \
-    tesseract-ocr-eng \
+# Install Linux runtime libraries required by OpenCV, PyMuPDF, and Tesseract OCR.
+# Auto-detect Docker Desktop's local HTTP proxy during build so WSL2 bulk downloads do not stall,
+# while keeping official Debian repositories, full TLS verification, and clean runtime env.
+RUN set -e; \
+    if python3 -c "import socket; s=socket.create_connection(('http.docker.internal', 3128), timeout=1); s.close()" 2>/dev/null; then \
+      export http_proxy="http://http.docker.internal:3128" https_proxy="http://http.docker.internal:3128"; \
+    fi; \
+    apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=5 install -y --no-install-recommends \
+      libglib2.0-0 \
+      libgl1 \
+      libgomp1 \
+      tesseract-ocr \
+      tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies first to leverage Docker layer caching
 COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r backend/requirements.txt
+RUN set -e; \
+    if python3 -c "import socket; s=socket.create_connection(('http.docker.internal', 3128), timeout=1); s.close()" 2>/dev/null; then \
+      export http_proxy="http://http.docker.internal:3128" https_proxy="http://http.docker.internal:3128"; \
+    fi; \
+    pip install --no-cache-dir --timeout 60 --retries 5 --upgrade pip \
+    && pip install --no-cache-dir --timeout 60 --retries 5 -r backend/requirements.txt
 
 # Copy baseline seed JSON data (used by init_db when an isolated dev DB is empty)
 COPY frontend/src/data ./frontend/src/data
