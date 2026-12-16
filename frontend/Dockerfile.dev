@@ -1,0 +1,22 @@
+# Development Dockerfile for Kshetra React + Vite Frontend
+FROM node:20-alpine
+
+WORKDIR /app/frontend
+
+# Install Linux-native Node dependencies using lockfile when available
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then \
+      npm ci --no-audit --no-fund; \
+    else \
+      npm install --no-audit --no-fund; \
+    fi
+
+# Copy frontend source (overlaid by bind mount in compose.yaml; node_modules is preserved via volume)
+COPY frontend/ ./
+
+EXPOSE 5173
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=5 \
+    CMD node -e "fetch('http://127.0.0.1:5173').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]

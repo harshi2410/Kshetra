@@ -1,0 +1,45 @@
+# Development Dockerfile for Kshetra FastAPI Backend
+# Includes Python 3.11, Tesseract OCR (+ English data), OpenCV runtime libs, and Uvicorn hot reload.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+# Install Linux runtime libraries required by OpenCV, PyMuPDF, and Tesseract OCR
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libglib2.0-0 \
+    libgl1 \
+    libgomp1 \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies first to leverage Docker layer caching
+COPY backend/requirements.txt ./backend/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r backend/requirements.txt
+
+# Copy baseline seed JSON data (used by init_db when an isolated dev DB is empty)
+COPY frontend/src/data ./frontend/src/data
+
+# Copy backend source (overlaid by bind mount in compose.yaml for live reload)
+COPY backend ./backend
+
+# Ensure runtime upload, land-plan, and JSON store directories exist
+RUN mkdir -p \
+    /app/backend/uploads \
+    /app/backend/storage/land_plans \
+    /app/backend/app/db/json_store \
+    /app/storage/ground_truth \
+    /app/storage/exports
+
+WORKDIR /app/backend
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

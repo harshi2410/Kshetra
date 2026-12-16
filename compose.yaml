@@ -1,0 +1,116 @@
+# Kshetra Development Environment (Step 2: Frontend + Backend + PostgreSQL + Redis)
+# Usage:
+#   docker compose up --build
+# Note: Avoid `docker compose down -v` during routine checks so database and upload volumes persist.
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kshetra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kshetra_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-kshetra_dev}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kshetra} -d ${POSTGRES_DB:-kshetra_dev}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    # Treated initially as an ephemeral cache/temporary-state service (no job queue/AOF persistence yet)
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: development
+      POSTGRES_SERVER: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-kshetra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kshetra_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-kshetra_dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-kshetra}:${POSTGRES_PASSWORD:-kshetra_dev_password}@postgres:5432/${POSTGRES_DB:-kshetra_dev}
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173","http://localhost:3000","http://localhost:8000"]'
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-kshetra-docker-dev-secret-key}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_PROVIDER: ${AI_PROVIDER:-auto}
+      AI_MODEL: ${AI_MODEL:-}
+      KSHETRA_JSON_DB_DIR: /app/backend/app/db/json_store
+    volumes:
+      - ./backend:/app/backend
+      - backend_uploads:/app/backend/uploads
+      - backend_land_plans:/app/backend/storage/land_plans
+      - backend_json_store:/app/backend/app/db/json_store
+      - backend_app_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile.dev
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:5173"
+    environment:
+      # Used only by Vite dev server (Node.js) to proxy /api requests inside Docker network
+      VITE_API_PROXY_TARGET: http://backend:8000
+      # Browser-visible API base stays relative so requests go through Vite's /api proxy
+      VITE_API_BASE_URL: /api/v1
+      # Polling ensures Vite detects file saves across Windows host -> Linux container bind mounts
+      VITE_USE_POLLING: "true"
+      VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    volumes:
+      - ./frontend:/app/frontend
+      # Named volume prevents Windows host node_modules from shadowing Linux container dependencies
+      - frontend_node_modules:/app/frontend/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  backend_uploads:
+  backend_land_plans:
+  backend_json_store:
+  backend_app_storage:
+  frontend_node_modules:

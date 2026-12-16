@@ -1,14 +1,61 @@
+# Version control
 .git/
+.gitignore
+
+# Secrets and local environment files (never bake into images)
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.secret
+
+# Python virtual environments and caches
 .venv/
+**/.venv/
+venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.pytest_cache/
+**/.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node dependencies (container builds install their own Linux dependencies)
+node_modules/
 **/node_modules/
-frontend/dist/
-frontend/.env
-backend/.env
-backend/*.db
+
+# Local SQLite databases
 *.db
+**/*.db
+*.sqlite
+**/*.sqlite
+*.sqlite3
+**/*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Runtime uploads, sensitive storage, and JSON runtime snapshots
 backend/uploads/
+uploads/
+backend/storage/
+storage/
+backend/app/db/json_store/**/*.json
+
+# Generated build and test artifacts
+frontend/dist/
+dist/
 playwright-report/
 test-results/
-__pycache__/
-*.pyc
-.pytest_cache/
+.coverage
+coverage/
+htmlcov/
+*.log
+.DS_Store
+Thumbs.db

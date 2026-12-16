@@ -4,6 +4,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.observability import get_correlation_id, set_correlation_id
+from app.core.redis_client import close_redis_client, ping_redis
 from app.api.v1.api import api_router
 
 from contextlib import asynccontextmanager
@@ -26,7 +27,13 @@ async def lifespan(app: FastAPI):
         recover_interrupted_land_plan_jobs()
     except Exception as e:
         logger.error(f"Error auto-initializing database: {e}")
-    yield
+    try:
+        yield
+    finally:
+        try:
+            close_redis_client()
+        except Exception as e:
+            logger.warning(f"Error closing Redis client during shutdown: {e}")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -84,9 +91,11 @@ def health():
             db.close()
     except Exception as e:
         db_status = f"error: {type(e).__name__}: {str(e)}"
+    redis_status = ping_redis()
     return {
         "status": "online",
         "database": db_status,
+        "redis": redis_status,
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "docs_url": "/docs"

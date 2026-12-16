@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = "12345"
     POSTGRES_DB: str = "landos_db"
+
+    # Redis Settings (optional; app runs without Redis when unset or unavailable)
+    REDIS_URL: Optional[str] = None
+    REDIS_CONNECT_TIMEOUT_SECONDS: float = 2.0
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = 2.0
     
     # Google OAuth & Session Auth
     GOOGLE_CLIENT_ID: Optional[str] = None

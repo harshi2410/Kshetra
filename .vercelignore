@@ -1,7 +1,0 @@
-backend/
-main.py
-samples/
-storage/
-.venv/
-pytest.ini
-*.db
