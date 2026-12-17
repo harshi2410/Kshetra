@@ -48,9 +48,7 @@ landos/
 ├── scripts/start-backend.js      # Cross-platform backend launcher
 ├── main.py                       # Root ASGI entrypoint
 ├── package.json                  # Unified dev/build scripts
-├── pytest.ini                    # Root pytest configuration
-├── start_all.bat                 # Windows CMD full-stack launcher
-└── start_all.ps1                 # Windows PowerShell full-stack launcher
+└── pytest.ini                    # Root pytest configuration
 ```
 
 ---
@@ -100,12 +98,6 @@ Start both the FastAPI backend (`http://127.0.0.1:8000`) and Vite frontend (`htt
 
 ```bash
 npm run dev
-```
-
-Or on Windows:
-
-```powershell
-.\start_all.ps1
 ```
 
 - **Frontend UI:** `http://localhost:5173`

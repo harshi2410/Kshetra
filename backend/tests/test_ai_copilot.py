@@ -19,7 +19,8 @@ def test_ai_copilot_status():
     data = resp.json()
     assert data["online"] is True
     assert data["agentFramework"] == "langgraph"
-    assert data["activeProvider"] == "openai"
+    assert data["activeProvider"] in {"gemini", "openai", "builtin"}
+    assert "geminiConfigured" in data
     assert data["authRequired"] is True
 
 

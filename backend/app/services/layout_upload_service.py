@@ -7,6 +7,7 @@ from fastapi import UploadFile, HTTPException, status
 from sqlalchemy.orm import Session
 from app.models.project import Project, LayoutSource, LayoutProcessingJob, LayoutProcessingArtifact
 from app.services.storage_service import storage_service_instance
+from app.services.project_crud_service import invalidate_projects_cache
 from app.engine import pipeline_controller_instance, artifact_manager_instance
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class LayoutUploadService:
 
             project.status = "LAYOUT_PENDING"
             db.commit()
+            invalidate_projects_cache(db)
             db.refresh(layout_record)
             db.refresh(job_record)
 

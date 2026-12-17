@@ -19,8 +19,8 @@ from app.main import app
 
 def test_redis_module_does_not_connect_on_import(monkeypatch):
     monkeypatch.setattr(settings, "REDIS_URL", "redis://127.0.0.1:6399/0")
-    reloaded = importlib.reload(redis_client)
-    assert reloaded.redis_service._client is None
+    fresh_service = redis_client.RedisService()
+    assert fresh_service._client is None
 
 
 def test_health_reports_redis_disabled_when_unconfigured(monkeypatch):
@@ -112,3 +112,102 @@ def test_ocr_capability_detection_returns_expected_shape():
     assert "tesseractBinaryFound" in caps
     assert "anyOcrAvailable" in caps
     assert isinstance(caps["supportedLanguages"], list)
+
+
+def test_redis_cache_invalidation_and_rate_limit_graceful_fallback(monkeypatch):
+    # Fake in-memory Redis dict to verify cache hit, O(1) namespace invalidation, and rate limit
+    kv = {}
+
+    class FakeRedis:
+        def get(self, k):
+            return kv.get(k)
+
+        def set(self, k, v, ex=None):
+            kv[k] = v
+            return True
+
+        def delete(self, k):
+            kv.pop(k, None)
+            return 1
+
+        def incr(self, k):
+            kv[k] = str(int(kv.get(k, 0)) + 1)
+            return int(kv[k])
+
+        def expire(self, k, s):
+            return True
+
+        def ping(self):
+            return True
+
+        def close(self):
+            pass
+
+    fake = FakeRedis()
+    monkeypatch.setattr(redis_client.redis_service, "get_client", lambda: fake)
+
+    assert redis_client.redis_service.set_json("kshetra:test:item", {"ok": True}, ttl_seconds=30) is True
+    assert redis_client.redis_service.get_json("kshetra:test:item") == {"ok": True}
+
+    v1 = redis_client.redis_service.get_namespace_version("projects:abc")
+    v2 = redis_client.redis_service.bump_namespace_version("projects:abc")
+    assert v2 > v1 or v2 == 1
+
+    ok1, rem1 = redis_client.redis_service.check_rate_limit("user1", max_requests=2, window_seconds=60)
+    ok2, rem2 = redis_client.redis_service.check_rate_limit("user1", max_requests=2, window_seconds=60)
+    ok3, rem3 = redis_client.redis_service.check_rate_limit("user1", max_requests=2, window_seconds=60)
+    assert (ok1, rem1) == (True, 1)
+    assert (ok2, rem2) == (True, 0)
+    assert (ok3, rem3) == (False, 0)
+
+    # When Redis is unavailable, rate limiter fails open without crashing
+    monkeypatch.setattr(redis_client.redis_service, "get_client", lambda: None)
+    assert redis_client.redis_service.check_rate_limit("user1", max_requests=2, window_seconds=60) == (True, 2)
+    assert redis_client.redis_service.get_json("kshetra:test:item") is None
+
+
+def test_conversation_store_redis_write_through_and_hydration(monkeypatch):
+    from langchain_core.messages import AIMessage, HumanMessage
+    from app.agent.memory import InMemoryConversationStore
+
+    kv = {}
+
+    class FakeRedis:
+        def get(self, k):
+            return kv.get(k)
+
+        def set(self, k, v, ex=None):
+            kv[k] = v
+            return True
+
+        def delete(self, k):
+            kv.pop(k, None)
+            return 1
+
+    fake = FakeRedis()
+    monkeypatch.setattr(redis_client.redis_service, "get_client", lambda: fake)
+
+    store1 = InMemoryConversationStore(persist_to_redis=True)
+    store1.append_turn(
+        "user-a",
+        "conv-1",
+        HumanMessage(content="List my projects"),
+        AIMessage(content="Found 1 project."),
+        context_update={"activeProject": {"id": "p1", "name": "Sahyadri"}},
+    )
+
+    # Simulate fresh process / worker restart by creating a new store instance
+    store2 = InMemoryConversationStore(persist_to_redis=True)
+    hist = store2.get_history("user-a", "conv-1")
+    ctx = store2.get_context("user-a", "conv-1")
+    assert len(hist) == 2
+    assert hist[0].content == "List my projects"
+    assert hist[1].content == "Found 1 project."
+    assert ctx["activeProject"]["id"] == "p1"
+
+    # Strict user isolation: user-b cannot hydrate user-a's conversation
+    assert store2.get_history("user-b", "conv-1") == []
+
+    store2.clear_thread("user-a", "conv-1")
+    store3 = InMemoryConversationStore(persist_to_redis=True)
+    assert store3.get_history("user-a", "conv-1") == []

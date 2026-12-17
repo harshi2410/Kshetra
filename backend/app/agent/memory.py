@@ -24,15 +24,64 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
+from app.core.redis_client import redis_service
+
+CONV_REDIS_TTL_SECONDS = 60 * 60 * 24  # 24 hours
+
 
 class InMemoryConversationStore:
-    """Thread-safe, user-isolated conversation history and entity context store."""
+    """Thread-safe, user-isolated conversation history and entity context store with optional Redis write-through."""
 
-    def __init__(self, max_messages_per_thread: int = 24):
+    def __init__(self, max_messages_per_thread: int = 24, *, persist_to_redis: bool = False):
         self._lock = threading.Lock()
         self._threads: Dict[Tuple[str, str], List[BaseMessage]] = {}
         self._contexts: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self._max_messages = max_messages_per_thread
+        self._persist_to_redis = persist_to_redis
+
+    @staticmethod
+    def _redis_key(user_id: str, conversation_id: str) -> str:
+        return f"kshetra:conv:{user_id}:{conversation_id}"
+
+    def _hydrate_from_redis(self, user_id: str, conversation_id: str) -> None:
+        if not self._persist_to_redis:
+            return
+        payload = redis_service.get_json(self._redis_key(user_id, conversation_id))
+        if not isinstance(payload, dict):
+            return
+        msgs: List[BaseMessage] = []
+        for item in payload.get("messages") or []:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role")
+            content = str(item.get("content") or "")
+            if role == "human":
+                msgs.append(HumanMessage(content=content))
+            elif role == "ai":
+                msgs.append(AIMessage(content=content))
+        ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+        with self._lock:
+            key = (user_id, conversation_id)
+            if key not in self._threads and msgs:
+                self._threads[key] = msgs[-self._max_messages :]
+            if key not in self._contexts and ctx:
+                self._contexts[key] = copy.deepcopy(ctx)
+
+    def _sync_to_redis(self, user_id: str, conversation_id: str, history: List[BaseMessage], ctx: Dict[str, Any]) -> None:
+        if not self._persist_to_redis:
+            return
+        serialized_msgs = [
+            {
+                "role": "human" if isinstance(m, HumanMessage) else "ai",
+                "content": str(m.content or ""),
+            }
+            for m in history[-self._max_messages :]
+        ]
+        redis_service.set_json(
+            self._redis_key(user_id, conversation_id),
+            {"messages": serialized_msgs, "context": ctx},
+            ttl_seconds=CONV_REDIS_TTL_SECONDS,
+        )
 
     @staticmethod
     def ensure_conversation_id(conversation_id: Optional[str]) -> str:
@@ -44,12 +93,22 @@ class InMemoryConversationStore:
         if not user_id or not conversation_id:
             return []
         with self._lock:
+            found = self._threads.get((user_id, conversation_id))
+            if found is not None:
+                return list(found)
+        self._hydrate_from_redis(user_id, conversation_id)
+        with self._lock:
             return list(self._threads.get((user_id, conversation_id), []))
 
     def get_context(self, user_id: str, conversation_id: str) -> Dict[str, Any]:
         """Return a deep copy of non-sensitive entity follow-up context for `(user_id, conversation_id)`."""
         if not user_id or not conversation_id:
             return {}
+        with self._lock:
+            ctx = self._contexts.get((user_id, conversation_id))
+            if ctx is not None:
+                return copy.deepcopy(ctx)
+        self._hydrate_from_redis(user_id, conversation_id)
         with self._lock:
             ctx = self._contexts.get((user_id, conversation_id))
             return copy.deepcopy(ctx) if ctx else {}
@@ -75,11 +134,16 @@ class InMemoryConversationStore:
                 self._threads[key] = history[-self._max_messages :]
             if context_update is not None:
                 self._contexts[key] = copy.deepcopy(context_update)
+            snapshot_hist = list(self._threads[key])
+            snapshot_ctx = copy.deepcopy(self._contexts.get(key) or {})
+        self._sync_to_redis(user_id, conversation_id, snapshot_hist, snapshot_ctx)
 
     def clear_thread(self, user_id: str, conversation_id: str) -> None:
         with self._lock:
             self._threads.pop((user_id, conversation_id), None)
             self._contexts.pop((user_id, conversation_id), None)
+        if self._persist_to_redis:
+            redis_service.delete_key(self._redis_key(user_id, conversation_id))
 
 
 def build_follow_up_context(
@@ -272,4 +336,4 @@ def format_context_for_prompt(context: Optional[Dict[str, Any]]) -> str:
     )
 
 
-conversation_store_instance = InMemoryConversationStore()
+conversation_store_instance = InMemoryConversationStore(persist_to_redis=True)

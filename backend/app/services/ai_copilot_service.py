@@ -25,6 +25,7 @@ from app.engine.planning_norms_engine import planning_norms_engine_instance
 from app.models.project import GeneratedLayoutVariant, Project, ProjectPlot
 from app.schemas.project import ProjectCreate
 from app.services.json_store_service import json_store_instance
+from app.services.project_crud_service import invalidate_projects_cache
 from app.services.project_service import project_service_instance
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,8 @@ class AiCopilotService:
 
     def get_status(self) -> Dict[str, Any]:
         info = get_llm_provider_info()
+        from app.core.config import settings
+
         return {
             "online": True,
             "agentFramework": "langgraph",
@@ -56,6 +59,8 @@ class AiCopilotService:
             "model": info.model,
             "externalLlmConfigured": info.configured,
             "providerAvailable": info.configured,
+            "geminiConfigured": bool((settings.GEMINI_API_KEY or "").strip()),
+            "openaiConfigured": bool((settings.OPENAI_API_KEY or "").strip()),
             "deterministicFallback": True,
             "authRequired": True,
         }
@@ -256,6 +261,7 @@ class AiCopilotService:
                     )
 
         db.commit()
+        invalidate_projects_cache(db)
 
         first_v = variants[0] if variants else None
         first_model = first_v.to_layout_model() if first_v else None

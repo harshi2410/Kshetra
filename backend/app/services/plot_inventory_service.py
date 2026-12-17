@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.project import Project, ProjectPlot, PlotBooking
 from app.schemas.project import PlotBookingCreate, PlotBookingUpdate, PlotUpdate
+from app.services.project_crud_service import invalidate_projects_cache
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,7 @@ class PlotInventoryService:
 
         db.add(booking)
         db.commit()
+        invalidate_projects_cache(db)
         db.refresh(plot)
         db.refresh(booking)
 
@@ -152,6 +154,7 @@ class PlotInventoryService:
 
         booking.updated_at = datetime.utcnow()
         db.commit()
+        invalidate_projects_cache(db)
         db.refresh(booking)
 
         # Return updated plot response
@@ -183,6 +186,7 @@ class PlotInventoryService:
             plot.updated_at = datetime.utcnow()
 
         db.commit()
+        invalidate_projects_cache(db)
         if plot:
             db.refresh(plot)
             logger.info(f"Booking '{booking_id}' cancelled. Plot '{plot.plot_number}' is now AVAILABLE.")
@@ -279,6 +283,7 @@ class PlotInventoryService:
 
         plot.updated_at = datetime.utcnow()
         db.commit()
+        invalidate_projects_cache(db)
         db.refresh(plot)
         return self._format_plot_response(plot)
 

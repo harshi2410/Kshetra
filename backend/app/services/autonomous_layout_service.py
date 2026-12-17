@@ -70,7 +70,7 @@ from app.schemas.autonomous_layout import (
     StructuredPlanningConstraints,
 )
 from app.services.json_store_service import json_store_instance
-from app.services.project_crud_service import project_crud_service_instance
+from app.services.project_crud_service import invalidate_projects_cache, project_crud_service_instance
 
 logger = logging.getLogger(__name__)
 
@@ -1071,6 +1071,7 @@ class AutonomousLayoutService:
             )
         )
         db.commit()
+        invalidate_projects_cache(db)
         db.refresh(run)
 
         json_store_instance.write_project_snapshot(

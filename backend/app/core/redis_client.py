@@ -11,9 +11,10 @@ Design guarantees:
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from app.core.config import settings
 
@@ -134,6 +135,92 @@ class RedisService:
                 "available": False,
                 "detail": type(exc).__name__,
             }
+
+    def get_json(self, key: str) -> Optional[Any]:
+        """Fetch and JSON-decode a cached key safely, returning None on miss or failure."""
+        client = self.get_client()
+        if client is None:
+            return None
+        try:
+            raw = client.get(key)
+            if not raw:
+                return None
+            return json.loads(raw)
+        except Exception as exc:
+            logger.debug("Redis cache read skipped (%s)", type(exc).__name__)
+            return None
+
+    def set_json(self, key: str, value: Any, ttl_seconds: int = 30) -> bool:
+        """JSON-encode and store a key with TTL, returning False safely on failure."""
+        client = self.get_client()
+        if client is None:
+            return False
+        try:
+            payload = json.dumps(value, ensure_ascii=False, default=str)
+            client.set(key, payload, ex=max(1, int(ttl_seconds)))
+            return True
+        except Exception as exc:
+            logger.debug("Redis cache write skipped (%s)", type(exc).__name__)
+            return False
+
+    def delete_key(self, key: str) -> bool:
+        """Delete a single Redis key safely."""
+        client = self.get_client()
+        if client is None:
+            return False
+        try:
+            client.delete(key)
+            return True
+        except Exception as exc:
+            logger.debug("Redis key delete skipped (%s)", type(exc).__name__)
+            return False
+
+    def get_namespace_version(self, namespace: str) -> int:
+        """Return the current O(1) invalidation version token for a cache namespace."""
+        client = self.get_client()
+        if client is None:
+            return 1
+        try:
+            val = client.get(f"kshetra:nsver:{namespace}")
+            return int(val) if val is not None else 1
+        except Exception:
+            return 1
+
+    def bump_namespace_version(self, namespace: str) -> int:
+        """Atomically increment a namespace version token to invalidate stale cached entries."""
+        client = self.get_client()
+        if client is None:
+            return 0
+        try:
+            return int(client.incr(f"kshetra:nsver:{namespace}"))
+        except Exception as exc:
+            logger.debug("Redis namespace bump skipped (%s)", type(exc).__name__)
+            return 0
+
+    def check_rate_limit(
+        self,
+        bucket: str,
+        *,
+        max_requests: int = 60,
+        window_seconds: int = 60,
+    ) -> Tuple[bool, int]:
+        """
+        Fixed-window Redis rate limiter.
+        Returns `(allowed, remaining)`. Fails open when Redis is unconfigured or unavailable.
+        """
+        client = self.get_client()
+        if client is None:
+            return True, max_requests
+        key = f"kshetra:rl:{bucket}"
+        try:
+            count = int(client.incr(key))
+            if count == 1:
+                client.expire(key, max(1, int(window_seconds)))
+            remaining = max(0, int(max_requests) - count)
+            return count <= int(max_requests), remaining
+        except Exception as exc:
+            logger.debug("Redis rate limit failed open (%s)", type(exc).__name__)
+            return True, max_requests
 
     def close(self) -> None:
         """Cleanly close the Redis client and release pooled connections."""

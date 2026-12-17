@@ -80,7 +80,17 @@ describe('Login & Hosted Google Auth', () => {
 
   it('removes built-in MOCK_USERS and rejects default admin credentials', async () => {
     expect(MOCK_USERS).toEqual([]);
-    await expect(authService.login('admin@landos.com', 'admin123')).rejects.toThrow();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: 'Invalid email or password.' }),
+    });
+    try {
+      await expect(authService.login('admin@landos.com', 'admin123')).rejects.toThrow();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('omits localhost backend candidates on hosted origins and authenticates via backend or Google userinfo fallback', async () => {

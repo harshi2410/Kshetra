@@ -16,6 +16,7 @@ from app.core.auth import (
     get_current_user,
 )
 from app.core.observability import get_correlation_id, sanitize_public_error
+from app.core.redis_client import redis_service
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.autonomous_layout import (
@@ -95,6 +96,14 @@ def copilot_chat(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    allowed, _ = redis_service.check_rate_limit(
+        f"ai_chat:{current_user.id}", max_requests=60, window_seconds=60
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for AI Copilot chat. Please wait a moment before retrying.",
+        )
     auth_context = build_trusted_auth_context(current_user)
     try:
         return ai_copilot_service_instance.handle_chat(
@@ -324,6 +333,14 @@ def upload_land_plan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    allowed, _ = redis_service.check_rate_limit(
+        f"land_upload:{current_user.id}", max_requests=20, window_seconds=60
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many land-plan uploads in a short period. Please wait a moment and try again.",
+        )
     auth_context = build_trusted_auth_context(current_user)
     conv_id = conversation_store_instance.ensure_conversation_id(conversationId)
     try:

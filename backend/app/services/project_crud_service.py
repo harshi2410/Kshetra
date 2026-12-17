@@ -1,32 +1,76 @@
+import hashlib
 import uuid
 import logging
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session, joinedload
+from app.core.redis_client import redis_service
 from app.models.project import Project, ProjectLocation, ProjectSurvey, ProjectCommercial, ProjectLegal, LayoutSource, LayoutProcessingJob, LayoutProcessingArtifact, ProjectPlot
 from app.schemas.project import ProjectCreate
 from app.services.project_dto_formatter import ProjectDtoFormatter
 
 logger = logging.getLogger(__name__)
 
+PROJECTS_CACHE_TTL_SECONDS = 30
+
+
+def _db_cache_tag(db: Session) -> str:
+    """Build an isolated, credential-free cache tag scoped to the active SQLAlchemy engine."""
+    try:
+        bind = db.get_bind()
+        raw_url = str(getattr(bind, "url", "default"))
+        # Distinguish distinct in-memory SQLite engines in automated tests
+        if ":memory:" in raw_url:
+            raw_url = f"{raw_url}:{id(bind)}"
+        return hashlib.sha256(raw_url.encode("utf-8")).hexdigest()[:12]
+    except Exception:
+        return "default"
+
+
+def invalidate_projects_cache(db: Session) -> None:
+    """Invalidate cached project list and detail DTOs for this database bind in O(1)."""
+    tag = _db_cache_tag(db)
+    redis_service.bump_namespace_version(f"projects:{tag}")
+
+
 class ProjectCrudService:
     """Project CRUD Operations & Atomic Database Persistence."""
 
     def get_projects(self, db: Session) -> List[Dict[str, Any]]:
+        tag = _db_cache_tag(db)
+        ver = redis_service.get_namespace_version(f"projects:{tag}")
+        cache_key = f"kshetra:cache:{tag}:projects:v{ver}:list"
+        cached = redis_service.get_json(cache_key)
+        if isinstance(cached, list):
+            return cached
+
         projects = db.query(Project).options(
             joinedload(Project.location), joinedload(Project.surveys),
             joinedload(Project.commercial), joinedload(Project.legal),
             joinedload(Project.layout_sources), joinedload(Project.plots)
         ).order_by(Project.created_at.desc()).all()
-        return [ProjectDtoFormatter.format_project_response(p) for p in projects]
+        result = [ProjectDtoFormatter.format_project_response(p) for p in projects]
+        redis_service.set_json(cache_key, result, ttl_seconds=PROJECTS_CACHE_TTL_SECONDS)
+        return result
 
     def get_project_by_id(self, db: Session, project_id: str) -> Optional[Dict[str, Any]]:
+        tag = _db_cache_tag(db)
+        ver = redis_service.get_namespace_version(f"projects:{tag}")
+        cache_key = f"kshetra:cache:{tag}:projects:v{ver}:item:{project_id}"
+        cached = redis_service.get_json(cache_key)
+        if isinstance(cached, dict):
+            return cached
+
         project = db.query(Project).options(
             joinedload(Project.location), joinedload(Project.surveys),
             joinedload(Project.commercial), joinedload(Project.legal),
             joinedload(Project.layout_sources), joinedload(Project.plots)
         ).filter(Project.id == project_id).first()
-        return ProjectDtoFormatter.format_project_response(project) if project else None
+        if not project:
+            return None
+        result = ProjectDtoFormatter.format_project_response(project)
+        redis_service.set_json(cache_key, result, ttl_seconds=PROJECTS_CACHE_TTL_SECONDS)
+        return result
 
     def create_project(
         self,
@@ -75,6 +119,7 @@ class ProjectCrudService:
 
             db.commit()
             db.refresh(project)
+            invalidate_projects_cache(db)
             return self.get_project_by_id(db, project_id)
         except Exception as e:
             db.rollback()
@@ -96,6 +141,7 @@ class ProjectCrudService:
             db.query(ProjectLegal).filter(ProjectLegal.project_id == project_id).delete(synchronize_session=False)
             db.delete(project)
             db.commit()
+            invalidate_projects_cache(db)
             return True
         except Exception as e:
             db.rollback()

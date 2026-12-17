@@ -28,6 +28,7 @@ from app.engine.boundary_detection_engine import boundary_detection_engine_insta
 from app.engine.satellite_boundary_detector import satellite_boundary_detector_instance
 from app.services.storage_service import storage_service_instance
 from app.services.json_store_service import json_store_instance
+from app.services.project_crud_service import invalidate_projects_cache
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -629,6 +630,7 @@ def generate_layouts(project_id: str, req: GenerateLayoutsRequest, db: Session =
 
     project.status = "ACTIVE"
     db.commit()
+    invalidate_projects_cache(db)
 
     # Pre-extract active model and plots to return in one single response (eliminates 3 sequential roundtrips)
     first_v = variants[0] if variants else None
@@ -869,6 +871,7 @@ def select_variant(project_id: str, variant_id: str, db: Session = Depends(get_d
         db.add(db_plot)
 
     db.commit()
+    invalidate_projects_cache(db)
 
     sel_payload = {
         "projectId": project_id,

@@ -29,7 +29,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from sqlalchemy.orm import Session
 
-from app.agent.llm import LlmConfigurationError, create_chat_model
+from app.agent.llm import LlmConfigurationError, classify_llm_error, create_chat_model
 from app.agent.fallback import run_deterministic_erp_fallback
 from app.agent.memory import (
     InMemoryConversationStore,
@@ -151,6 +151,28 @@ class AgentRunResult:
     generated_layout: Optional[Dict[str, Any]] = None
     execution_id: Optional[str] = None
     action: str = "AGENT_RESPONSE"
+
+
+def _extract_ai_text(msg: Optional[AIMessage]) -> str:
+    """Normalize string or multimodal/content-block AIMessage responses to plain text."""
+    if msg is None or msg.content is None:
+        return ""
+    content = msg.content
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                block_type = str(item.get("type") or "").lower()
+                if block_type == "thinking":
+                    continue
+                if "text" in item and item["text"]:
+                    parts.append(str(item["text"]))
+        return "\n".join(p.strip() for p in parts if p and p.strip()).strip()
+    return str(content).strip()
 
 
 def _tool_call_signature(tc: Dict[str, Any]) -> Tuple[str, str]:
@@ -303,7 +325,7 @@ def build_kshetra_agent_graph(
             return {
                 "messages": [
                     AIMessage(
-                        content="OpenAI API key is not configured. Set OPENAI_API_KEY in the backend environment to run ERP queries."
+                        content="No external AI provider API key is configured. Set GEMINI_API_KEY (or OPENAI_API_KEY) in the backend environment to run free-form AI queries."
                     )
                 ],
                 "turn_count": turn_count + 1,
@@ -375,18 +397,8 @@ def build_kshetra_agent_graph(
                 "error": None,
             }
         except Exception as exc:
-            logger.exception("LLM invocation failed inside agent_node")
-            err_name = type(exc).__name__
-            err_lower = str(exc).lower()
-            if "auth" in err_lower or "api key" in err_lower or "401" in err_lower:
-                msg_text = "AI provider authentication failed. Please check the configured API key, or use built-in deterministic queries and Phase 4 land-plan tools."
-                err_code = f"LLM_AUTH_ERROR: {err_name}"
-            elif "rate" in err_lower or "429" in err_lower or "quota" in err_lower:
-                msg_text = "External AI service is busy right now. Try asking specifically about a project, plot (e.g., P-05), customer, payment, broker, or layout."
-                err_code = f"LLM_RATE_LIMIT: {err_name}"
-            else:
-                msg_text = "I encountered an error while communicating with the AI model. Deterministic queries, project drafts, and Phase 4 land-plan processing remain available."
-                err_code = f"LLM_ERROR: {err_name}"
+            logger.warning("LLM invocation failed inside agent_node (%s)", type(exc).__name__)
+            err_code, msg_text = classify_llm_error(exc)
             return {
                 "messages": [
                     AIMessage(content=msg_text)
@@ -830,9 +842,10 @@ def run_kshetra_agent(
             final_ai_message = msg
             break
 
+    extracted_reply = _extract_ai_text(final_ai_message)
     reply_text = (
-        str(final_ai_message.content).strip()
-        if final_ai_message and final_ai_message.content
+        extracted_reply
+        if extracted_reply
         else "I could not generate a final response for that request."
     )
 

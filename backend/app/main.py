@@ -62,6 +62,9 @@ async def correlation_id_middleware(request: Request, call_next):
     cid = set_correlation_id(request.headers.get("X-Request-ID") or request.headers.get("X-Correlation-ID"))
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = cid
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return response
 
 
